@@ -108,6 +108,8 @@ import {
   useCustomTagRules,
   matchCustomRule,
   customTagSentinel,
+  presetTagSentinel,
+  PRESET_RULES,
   type CustomTagRule,
 } from "../composables/useCustomTagRules";
 
@@ -325,6 +327,26 @@ const uncategorizedChecked = computed(() =>
   props.selectedTags.includes(UNCATEGORIZED_TAG),
 );
 
+// ========== 预设大厂规则（只读）==========
+interface PresetRuleView {
+  rule: CustomTagRule;
+  sentinel: string;
+  count: number;
+  checked: boolean;
+}
+
+const presetRuleViews = computed<PresetRuleView[]>(() => {
+  const selected = new Set(props.selectedTags);
+  return PRESET_RULES.map((rule) => {
+    const sentinel = presetTagSentinel(rule);
+    let count = 0;
+    for (const entry of props.entries) {
+      if (matchCustomRule(rule, entry.url)) count += 1;
+    }
+    return { rule, sentinel, count, checked: selected.has(sentinel) };
+  });
+});
+
 // ========== 自定义标签（关键字筛选）==========
 const { rules, addRule, updateRule, removeRule } = useCustomTagRules();
 const dialog = useDialog();
@@ -455,6 +477,22 @@ const collapsed = ref(false);
         >
           <span class="item-label">全部</span>
           <span class="item-count">{{ props.entries.length }}</span>
+        </div>
+
+        <!-- ====== 预设筛选（大厂分组，只读）====== -->
+        <div class="section-header">
+          <span>预设筛选</span>
+        </div>
+        <div
+          v-for="view in presetRuleViews"
+          :key="view.sentinel"
+          class="tree-item custom-item preset-item"
+          :class="{ active: view.checked }"
+          @click="toggle(view.sentinel)"
+        >
+          <span class="primary-marker">⊞</span>
+          <span class="item-label">{{ view.rule.name }}</span>
+          <span class="item-count">{{ view.count }}</span>
         </div>
 
         <!-- ====== 自定义筛选 ====== -->
@@ -743,6 +781,15 @@ const collapsed = ref(false);
 }
 .tree-item.custom-item.active .custom-actions :deep(.n-button) {
   color: rgba(255, 255, 255, 0.85);
+}
+
+/* 预设规则条目：鼠标悬停时不隐藏计数（无操作按钮），颜色略暗以区分用户自定义 */
+.tree-item.preset-item .primary-marker {
+  color: var(--n-text-color-3, #999);
+  opacity: 0.6;
+}
+.tree-item.preset-item:not(.active) .item-label {
+  color: var(--n-text-color-2, #555);
 }
 
 .expand-btn {

@@ -20,7 +20,10 @@ import {
   useCustomTagRules,
   isCustomTagSentinel,
   ruleIdOfSentinel,
+  isPresetTagSentinel,
+  presetRuleIdOfSentinel,
   matchCustomRule,
+  PRESET_RULES,
 } from "../composables/useCustomTagRules";
 
 const message = useMessage();
@@ -44,6 +47,10 @@ const siteKeyword = ref("");
 const selectedTags = ref<string[]>([]);
 const selectedTag = computed(() => selectedTags.value[0] || "");
 const { findRule } = useCustomTagRules();
+
+function findPresetRuleById(id: string) {
+  return PRESET_RULES.find((r) => r.id === id);
+}
 
 /** 将 SiteCatalogEntry 映射为 TagSidebar 所需的 PasswordSummary 格式 */
 const sidebarEntries = computed<PasswordSummary[]>(() =>
@@ -182,6 +189,11 @@ const filteredSites = computed(() => {
     result = result.filter((_s, i) => entryMatchesOtherSub(sidebarEntries.value[i], selectedTag.value, visibleMap, pSet));
   } else if (isCustomTagSentinel(selectedTag.value)) {
     const rule = findRule(ruleIdOfSentinel(selectedTag.value));
+    if (rule) {
+      result = result.filter((s) => matchCustomRule(rule, s.host));
+    }
+  } else if (isPresetTagSentinel(selectedTag.value)) {
+    const rule = findPresetRuleById(presetRuleIdOfSentinel(selectedTag.value));
     if (rule) {
       result = result.filter((s) => matchCustomRule(rule, s.host));
     }

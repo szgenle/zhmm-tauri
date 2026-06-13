@@ -33,7 +33,10 @@ import {
   useCustomTagRules,
   isCustomTagSentinel,
   ruleIdOfSentinel,
+  isPresetTagSentinel,
+  presetRuleIdOfSentinel,
   matchCustomRule,
+  PRESET_RULES,
 } from "../composables/useCustomTagRules";
 import WelcomeWidget from "../components/WelcomeWidget.vue";
 import { usePasswordReveal } from "../composables/usePasswordReveal";
@@ -50,6 +53,10 @@ const data = ref<PasswordSummary[]>([]);
 const loading = ref(false);
 const selectedTags = ref<string[]>([]);
 const { findRule } = useCustomTagRules();
+
+function findPresetRuleById(id: string) {
+  return PRESET_RULES.find((r) => r.id === id);
+}
 
 // 模板查询表：id -> AccountTemplate。仅供「模板」列 chip 渲染使用。
 const templateMap = ref<Record<string, AccountTemplate>>({});
@@ -98,13 +105,17 @@ const filtered = computed<PasswordSummary[]>(() => {
       .filter((t) => isCustomTagSentinel(t))
       .map((t) => findRule(ruleIdOfSentinel(t)))
       .filter((r): r is NonNullable<typeof r> => !!r);
+    const presetSelected = selectedTags.value
+      .filter((t) => isPresetTagSentinel(t))
+      .map((t) => findPresetRuleById(presetRuleIdOfSentinel(t)))
+      .filter((r): r is NonNullable<typeof r> => !!r);
     const otherSubSentinels = selectedTags.value.filter((t) => isOtherSubSentinel(t));
     const primarySet = new Set(primaryTags.value);
     const visibleChildrenMap = otherSubSentinels.length > 0
       ? computeVisibleChildrenMap(data.value, undefined, primarySet)
       : null;
     const realTags = selectedTags.value.filter(
-      (t) => t !== UNCATEGORIZED_TAG && !isCustomTagSentinel(t) && !isOtherSubSentinel(t),
+      (t) => t !== UNCATEGORIZED_TAG && !isCustomTagSentinel(t) && !isPresetTagSentinel(t) && !isOtherSubSentinel(t),
     );
     result = result.filter((row) => {
       const tags = (row.tags || []).filter((t) => !!t);
@@ -120,11 +131,14 @@ const filtered = computed<PasswordSummary[]>(() => {
       const matchCustom =
         customSelected.length > 0 &&
         customSelected.some((rule) => matchCustomRule(rule, row.url));
+      const matchPreset =
+        presetSelected.length > 0 &&
+        presetSelected.some((rule) => matchCustomRule(rule, row.url));
       const matchOtherSub =
         otherSubSentinels.length > 0 &&
         visibleChildrenMap !== null &&
         otherSubSentinels.some((s) => entryMatchesOtherSub(row, s, visibleChildrenMap, primarySet));
-      return matchUncategorized || matchReal || matchCustom || matchOtherSub;
+      return matchUncategorized || matchReal || matchCustom || matchPreset || matchOtherSub;
     });
   }
   // 按搜索关键词筛选

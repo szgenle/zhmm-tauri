@@ -1,11 +1,14 @@
 /**
  * 自定义标签规则
  *
- * 用户在账号管理左侧标签栏中可创建“自定义标签”，通过一组关键字（OR 语义）
+ * 用户在账号管理左侧标签栏中可创建"自定义标签"，通过一组关键字（OR 语义）
  * 在条目的 url/host 上做不区分大小写的子串匹配，作为虚拟分组使用。
  *
  * 规则不会写入条目的 tags 字段，只是一种动态视图。
  * 持久化到 localStorage：ajot_custom_tag_rules_v1。
+ *
+ * 预设规则（大厂分组）内置于代码中，只读，不可增删改，
+ * 在侧栏中显示于用户自定义规则之前。
  */
 import { ref } from "vue";
 
@@ -18,15 +21,18 @@ export interface CustomTagRule {
 
 const STORAGE_KEY = "ajot_custom_tag_rules_v1";
 
-/** 内部 id 在 selectedTags 数组中的前缀，用于与真实标签区分 */
+/** 用户自定义规则在 selectedTags 数组中的前缀，用于与真实标签区分 */
 export const CUSTOM_TAG_PREFIX = "__custom__:";
+
+/** 预设规则在 selectedTags 数组中的前缀 */
+export const PRESET_TAG_PREFIX = "__preset__:";
 
 /** 由规则生成在 selectedTags 中使用的 sentinel id */
 export function customTagSentinel(rule: CustomTagRule): string {
   return CUSTOM_TAG_PREFIX + rule.id;
 }
 
-/** 判断某 sentinel 是否为自定义标签 */
+/** 判断某 sentinel 是否为用户自定义标签 */
 export function isCustomTagSentinel(tag: string): boolean {
   return typeof tag === "string" && tag.startsWith(CUSTOM_TAG_PREFIX);
 }
@@ -35,6 +41,60 @@ export function isCustomTagSentinel(tag: string): boolean {
 export function ruleIdOfSentinel(tag: string): string {
   return tag.slice(CUSTOM_TAG_PREFIX.length);
 }
+
+/** 由预设规则生成 sentinel id */
+export function presetTagSentinel(rule: CustomTagRule): string {
+  return PRESET_TAG_PREFIX + rule.id;
+}
+
+/** 判断某 sentinel 是否为预设标签 */
+export function isPresetTagSentinel(tag: string): boolean {
+  return typeof tag === "string" && tag.startsWith(PRESET_TAG_PREFIX);
+}
+
+/** 由预设 sentinel 反查 rule.id */
+export function presetRuleIdOfSentinel(tag: string): string {
+  return tag.slice(PRESET_TAG_PREFIX.length);
+}
+
+/** 内置大厂预设规则（只读，不持久化） */
+export const PRESET_RULES: CustomTagRule[] = [
+  {
+    id: "preset_tencent",
+    name: "腾讯系",
+    keywords: ["tencent", "qq.com", "weixin", "wechat", "qcloud", "txcloud", "qlive", "coding.net"],
+  },
+  {
+    id: "preset_alibaba",
+    name: "阿里系",
+    keywords: ["alibaba", "aliyun", "taobao", "alipay", "tmall", "dingtalk", "amap", "youku", "qoder.com"],
+  },
+  {
+    id: "preset_bytedance",
+    name: "字节系",
+    keywords: ["bytedance", "douyin", "toutiao", "oceanengine", "pangle", "feishu", "lark", "csjplatform.com", "trae.ai", "trae.cn"],
+  },
+  {
+    id: "preset_baidu",
+    name: "百度系",
+    keywords: ["baidu", "bce.baidu", "iqiyi"],
+  },
+  {
+    id: "preset_google",
+    name: "Google",
+    keywords: ["google", "gmail", "youtube", "gcp", "googleapis", "android.com"],
+  },
+  {
+    id: "preset_microsoft",
+    name: "微软",
+    keywords: ["microsoft", "azure", "office365", "outlook", "live.com", "xbox", "github.com"],
+  },
+  {
+    id: "preset_apple",
+    name: "苹果",
+    keywords: ["apple.com", "icloud", "itunes", "appstore"],
+  },
+];
 
 /** 关键字匹配：任一关键字命中 url 即返回 true */
 export function matchCustomRule(rule: CustomTagRule, url: string | undefined): boolean {
@@ -122,5 +182,9 @@ export function useCustomTagRules() {
     return rules.value.find((r) => r.id === id);
   }
 
-  return { rules, addRule, updateRule, removeRule, findRule };
+  function findPresetRule(id: string): CustomTagRule | undefined {
+    return PRESET_RULES.find((r) => r.id === id);
+  }
+
+  return { rules, addRule, updateRule, removeRule, findRule, findPresetRule };
 }

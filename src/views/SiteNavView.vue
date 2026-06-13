@@ -16,7 +16,10 @@ import {
   useCustomTagRules,
   isCustomTagSentinel,
   ruleIdOfSentinel,
+  isPresetTagSentinel,
+  presetRuleIdOfSentinel,
   matchCustomRule,
+  PRESET_RULES,
 } from "../composables/useCustomTagRules";
 
 const message = useMessage();
@@ -30,6 +33,10 @@ const selectedTags = ref<string[]>([]);
 const primaryTags = ref<string[]>([]);
 
 const { findRule } = useCustomTagRules();
+
+function findPresetRuleById(id: string) {
+  return PRESET_RULES.find((r) => r.id === id);
+}
 
 // 最近使用标签（与账号管理共享同一组件，独立 key）
 const RECENT_TAGS_KEY = "ajot_role_mgmt_recent_tags";
@@ -124,6 +131,11 @@ const filteredEntries = computed(() => {
     result = result.filter((e) => entryMatchesOtherSub(e, selectedTag.value, visibleMap, primarySet));
   } else if (isCustomTagSentinel(selectedTag.value)) {
     const rule = findRule(ruleIdOfSentinel(selectedTag.value));
+    if (rule) {
+      result = result.filter((e) => matchCustomRule(rule, e.url));
+    }
+  } else if (isPresetTagSentinel(selectedTag.value)) {
+    const rule = findPresetRuleById(presetRuleIdOfSentinel(selectedTag.value));
     if (rule) {
       result = result.filter((e) => matchCustomRule(rule, e.url));
     }
