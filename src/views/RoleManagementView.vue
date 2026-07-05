@@ -214,22 +214,24 @@ interface TagGroup {
 
 /**
  * 所有标签分组：
- * - chip 出现条件 + count：仅按 tags[0]（一级标签）聚合
- * - 分组展开内容：包含所有 tags 含该标签的记录（一级或细分位置均可）
+ * - chip 出现条件 + count：按所有标签位置聚合（不仅限 tags[0]）
+ * - 分组展开内容：包含所有 tags 含该标签的记录
  */
 const allTagGroups = computed<TagGroup[]>(() => {
-  // 1) 仅按 primary 计数，决定哪些 tag 作为 chip 出现
-  const primaryCount = new Map<string, number>();
+  // 1) 按所有标签位置计数，每个出现过的 tag 都作为独立 chip
+  const tagCount = new Map<string, number>();
   let untaggedCount = 0;
   for (const e of filteredByRole.value) {
-    const primary = (e.tags || []).find(Boolean);
-    if (!primary) {
+    const tags = (e.tags || []).filter(Boolean);
+    if (tags.length === 0) {
       untaggedCount += 1;
       continue;
     }
-    primaryCount.set(primary, (primaryCount.get(primary) || 0) + 1);
+    for (const t of tags) {
+      tagCount.set(t, (tagCount.get(t) || 0) + 1);
+    }
   }
-  // 2) 展开内容：每条记录可在多个 tag 组中出现（用于 chip 选中后展示全部相关）
+  // 2) 展开内容：每条记录可在多个 tag 组中出现
   const fullEntries = new Map<string, PasswordSummary[]>();
   const untagged: PasswordSummary[] = [];
   for (const e of filteredByRole.value) {
@@ -239,14 +241,12 @@ const allTagGroups = computed<TagGroup[]>(() => {
       continue;
     }
     for (const t of tags) {
-      // 仅为 primary 出现过的 tag 建组（与 chip 列表对齐）
-      if (!primaryCount.has(t)) continue;
       if (!fullEntries.has(t)) fullEntries.set(t, []);
       fullEntries.get(t)!.push(e);
     }
   }
   const result: TagGroup[] = [];
-  for (const [tag, count] of primaryCount.entries()) {
+  for (const [tag, count] of tagCount.entries()) {
     const entries = fullEntries.get(tag) || [];
     const sole = detectSoleTemplate(entries);
     result.push({
