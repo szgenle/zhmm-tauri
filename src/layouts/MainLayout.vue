@@ -41,6 +41,7 @@ const tabValue = computed<string>({
     const map: Record<string, string> = {
       passwords: "/",
       "role-management": "/role-management",
+      "contact-browse": "/contact-browse",
       "template-management": "/template-management",
       "data-management": "/data-management",
       "site-nav": "/site-nav",
@@ -118,7 +119,8 @@ onUnmounted(() => {
       <n-tabs :value="tabValue" type="line" @update:value="tabValue = $event" class="nav-tabs">
         <n-tab name="passwords">账号管理</n-tab>
         <n-tab name="site-nav">网站导航</n-tab>
-        <n-tab name="role-management">分组浏览</n-tab>
+        <n-tab name="role-management">身份浏览</n-tab>
+        <n-tab name="contact-browse">联系方式浏览</n-tab>
         <n-tab name="tag-dictionary">标签词典</n-tab>
         <n-tab name="template-management">模板管理</n-tab>
         <n-tab name="data-management">数据管理</n-tab>

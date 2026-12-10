@@ -27,7 +27,13 @@ const routes: RouteRecordRaw[] = [
         path: "role-management",
         name: "role-management",
         component: () => import("../views/RoleManagementView.vue"),
-        meta: { title: "分组浏览" },
+        meta: { title: "身份浏览" },
+      },
+      {
+        path: "contact-browse",
+        name: "contact-browse",
+        component: () => import("../views/ContactBrowseView.vue"),
+        meta: { title: "联系方式浏览" },
       },
       {
         path: "template-management",
