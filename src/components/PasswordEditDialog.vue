@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, reactive, ref, watch } from "vue";
+import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue";
 import { useMessage } from "naive-ui";
 import { DiceOutline, PricetagsOutline, SparklesOutline } from "@vicons/ionicons5";
 import {
@@ -16,6 +16,7 @@ import {
   pickRecommendation,
   type MatchResult,
 } from "../utils/templateMatcher";
+import { decodeQrImage } from "../utils/qrDecode";
 
 const props = defineProps<{
   show: boolean;
@@ -99,6 +100,13 @@ function dismissRecommendation() {
 const totpEnabled = ref(false);
 const otpauthUri = ref("");
 
+// 二维码图片识别（jsQR）：粘贴 / 拖拽 / 选图三个入口共用
+const qrDecoding = ref(false);
+const qrDragOver = ref(false);
+const qrPreviewUrl = ref("");
+const qrFileInput = ref<HTMLInputElement | null>(null);
+let qrPreviewObjectUrl = "";
+
 // 随机密码对话框
 const showRandomPwdDialog = ref(false);
 
@@ -164,7 +172,11 @@ function onAddRoleSuccess(role: string) {
 watch(
   () => props.show,
   (visible) => {
-    if (!visible) return;
+    if (!visible) {
+      clearQrPreview();
+      qrDragOver.value = false;
+      return;
+    }
     const source = props.editEntry || props.prefillEntry || null;
     if (source) {
       const e = source;
@@ -201,6 +213,7 @@ watch(totpEnabled, (v) => {
     form.totp_digits = 6;
     form.totp_period = 30;
     otpauthUri.value = "";
+    clearQrPreview();
   }
 });
 
@@ -338,6 +351,129 @@ async function importOtpauth() {
     message.error(`解析失败: ${e}`);
   }
 }
+
+// ===== 二维码图片识别：图片 → jsQR 解码 → 按内容形态分发 =====
+
+function setQrPreview(file: Blob) {
+  clearQrPreview();
+  qrPreviewObjectUrl = URL.createObjectURL(file);
+  qrPreviewUrl.value = qrPreviewObjectUrl;
+}
+
+function clearQrPreview() {
+  if (qrPreviewObjectUrl) {
+    URL.revokeObjectURL(qrPreviewObjectUrl);
+    qrPreviewObjectUrl = "";
+  }
+  qrPreviewUrl.value = "";
+}
+
+/** 二维码识别仅在对话框打开且 TOTP 区展开时生效 */
+function qrActive(): boolean {
+  return props.show && totpEnabled.value;
+}
+
+function onDocumentPaste(e: ClipboardEvent) {
+  if (!qrActive() || qrDecoding.value) return;
+  const items = e.clipboardData?.items;
+  if (!items) return;
+  for (let i = 0; i < items.length; i++) {
+    const item = items[i];
+    if (item.kind === "file" && item.type.startsWith("image/")) {
+      const file = item.getAsFile();
+      // 粘贴的是图片（如截图）才拦截；纯文本粘贴走默认路径
+      if (file) {
+        e.preventDefault();
+        void handleQrImage(file);
+      }
+      return;
+    }
+  }
+}
+
+function onDocumentDragOver(e: DragEvent) {
+  if (!qrActive()) return;
+  if (e.dataTransfer && Array.from(e.dataTransfer.types).includes("Files")) {
+    e.preventDefault();
+    qrDragOver.value = true;
+  }
+}
+
+function onDocumentDragLeave() {
+  qrDragOver.value = false;
+}
+
+function onDocumentDrop(e: DragEvent) {
+  if (!qrActive()) return;
+  e.preventDefault();
+  qrDragOver.value = false;
+  if (qrDecoding.value) return;
+  const file = Array.from(e.dataTransfer?.files ?? []).find((f) =>
+    f.type.startsWith("image/")
+  );
+  if (file) void handleQrImage(file);
+}
+
+function onQrFileChange(e: Event) {
+  const input = e.target as HTMLInputElement;
+  const file = input.files?.[0];
+  if (file) void handleQrImage(file);
+  // 清空以允许重复选择同一文件
+  input.value = "";
+}
+
+async function handleQrImage(file: Blob) {
+  if (qrDecoding.value) return;
+  qrDecoding.value = true;
+  try {
+    setQrPreview(file);
+    dispatchQrText(await decodeQrImage(file));
+  } catch (e: any) {
+    message.error(e?.message || "二维码识别失败");
+  } finally {
+    qrDecoding.value = false;
+  }
+}
+
+/** 按二维码内容形态分发：otpauth 走一键导入；纯 Base32 密钥直接填入；Steam 私有格式明确提示 */
+function dispatchQrText(text: string) {
+  const t = text.trim();
+  const lower = t.toLowerCase();
+  if (lower.startsWith("otpauth://")) {
+    otpauthUri.value = t;
+    void importOtpauth();
+    return;
+  }
+  if (lower.startsWith("steam://")) {
+    message.error(
+      "识别到 Steam 令牌：Steam 使用私有算法（5 位字母数字码），非标准 TOTP，暂不支持导入"
+    );
+    return;
+  }
+  // 少数服务的二维码里直接放 Base32 密钥文本
+  const compact = t.replace(/[\s-]/g, "");
+  if (compact.length >= 16 && /^[A-Za-z2-7]+=*$/.test(compact)) {
+    form.totp_secret = t;
+    message.success("二维码内为密钥文本，已填入（算法/位数/周期请按服务方说明核对）");
+    return;
+  }
+  const head = t.length > 60 ? `${t.slice(0, 60)}…` : t;
+  message.error(`二维码内容不是 TOTP 配置：${head}`);
+}
+
+onMounted(() => {
+  document.addEventListener("paste", onDocumentPaste);
+  document.addEventListener("dragover", onDocumentDragOver);
+  document.addEventListener("dragleave", onDocumentDragLeave);
+  document.addEventListener("drop", onDocumentDrop);
+});
+onBeforeUnmount(() => {
+  document.removeEventListener("paste", onDocumentPaste);
+  document.removeEventListener("dragover", onDocumentDragOver);
+  document.removeEventListener("dragleave", onDocumentDragLeave);
+  document.removeEventListener("drop", onDocumentDrop);
+  clearQrPreview();
+});
 
 async function loadRoles() {
   try {
@@ -523,6 +659,26 @@ function onTagPickerUpdate(next: string[]) {
             <n-button @click="importOtpauth">导入</n-button>
           </n-input-group>
         </n-form-item>
+        <n-form-item label="二维码" :show-feedback="false">
+          <div
+            class="qr-dropzone"
+            :class="{ 'qr-dropzone--over': qrDragOver }"
+            title="点击选择二维码图片；也支持粘贴截图或拖入图片"
+            @click="qrFileInput?.click()"
+          >
+            <img v-if="qrPreviewUrl" class="qr-preview" :src="qrPreviewUrl" alt="二维码预览" />
+            <span class="qr-hint">
+              {{ qrDecoding ? "识别中…" : "粘贴 / 拖入 / 点击选择二维码图片" }}
+            </span>
+          </div>
+          <input
+            ref="qrFileInput"
+            type="file"
+            accept="image/*"
+            class="qr-file-input"
+            @change="onQrFileChange"
+          />
+        </n-form-item>
         <n-form-item label="密钥">
           <n-input
             v-model:value="form.totp_secret"
@@ -584,3 +740,46 @@ function onTagPickerUpdate(next: string[]) {
     @update:selected-tags="onTagPickerUpdate"
   />
 </template>
+
+<style scoped>
+.qr-dropzone {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 44px;
+  padding: 6px 12px;
+  border: 1px dashed var(--app-border-color);
+  border-radius: 6px;
+  cursor: pointer;
+  transition: border-color 0.2s, background-color 0.2s;
+}
+
+.qr-dropzone:hover,
+.qr-dropzone--over {
+  border-color: rgba(64, 152, 252, 0.6);
+  border-style: solid;
+}
+
+.qr-dropzone--over {
+  background-color: rgba(64, 152, 252, 0.08);
+}
+
+.qr-preview {
+  height: 32px;
+  width: 32px;
+  border: 1px solid var(--app-border-color);
+  border-radius: 4px;
+  object-fit: contain;
+}
+
+.qr-hint {
+  font-size: 13px;
+  color: var(--n-text-color-3, #909399);
+  user-select: none;
+}
+
+.qr-file-input {
+  display: none;
+}
+</style>
