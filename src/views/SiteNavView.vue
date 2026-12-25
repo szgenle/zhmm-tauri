@@ -159,9 +159,20 @@ const filteredEntries = computed(() => {
 /** 二级子组兜底标签：所属一级分组下没有 tags[1] 的条目归入此组 */
 const OTHER_SUB_TAG = "其它";
 
+/** 站点卡片：同一网站（域名忽略大小写与 www.）下的条目聚合为一张卡片 */
+interface SiteCard {
+  /** 聚合键：规范化域名 */
+  key: string;
+  /** 代表条目（优先有名称者），用于打开网址与显示图标 */
+  primary: PasswordSummary;
+  /** 该网站下的全部条目（tooltip 中列出账号） */
+  entries: PasswordSummary[];
+}
 interface SubGroup {
   tag: string;
   entries: PasswordSummary[];
+  /** 按网站去重后的卡片列表 */
+  cards: SiteCard[];
 }
 interface PrimaryGroup {
   tag: string;
@@ -195,7 +206,7 @@ function buildSubgroups(
     if (!map[sub]) map[sub] = [];
     map[sub].push(e);
   }
-  const subs = Object.entries(map).map(([tag, items]) => ({ tag, entries: items }));
+  const subs = Object.entries(map).map(([tag, items]) => ({ tag, entries: items, cards: buildSiteCards(items) }));
   subs.sort((a, b) => {
     if (a.tag === OTHER_SUB_TAG) return 1;
     if (b.tag === OTHER_SUB_TAG) return -1;
@@ -203,6 +214,26 @@ function buildSubgroups(
     return a.tag.localeCompare(b.tag);
   });
   return subs;
+}
+
+/** 按网站聚合条目：相同网站只显示一张卡片。
+ * 聚合键为域名（忽略大小写与 www. 前缀），保持首次出现顺序。 */
+function buildSiteCards(entries: PasswordSummary[]): SiteCard[] {
+  const map: Record<string, PasswordSummary[]> = {};
+  const order: string[] = [];
+  for (const e of entries) {
+    const key = extractDomain(e.url).toLowerCase().replace(/^www\./, "");
+    if (!map[key]) {
+      map[key] = [];
+      order.push(key);
+    }
+    map[key].push(e);
+  }
+  return order.map((key) => {
+    const items = map[key];
+    const primary = items.find((e) => !!e.name) || items[0];
+    return { key, primary, entries: items };
+  });
 }
 
 /** 按标签分组（两级）：
@@ -231,7 +262,7 @@ const groupedEntries = computed<PrimaryGroup[]>(() => {
       return [{
         tag: groupTitle,
         count: filteredEntries.value.length,
-        subgroups: [{ tag: OTHER_SUB_TAG, entries: filteredEntries.value }],
+        subgroups: [{ tag: OTHER_SUB_TAG, entries: filteredEntries.value, cards: buildSiteCards(filteredEntries.value) }],
       }];
     }
     // 选中真实标签时，该分组内沿用全局可见集做二级细分
@@ -246,7 +277,7 @@ const groupedEntries = computed<PrimaryGroup[]>(() => {
     return [{
       tag: "未分类",
       count: filteredEntries.value.length,
-      subgroups: [{ tag: OTHER_SUB_TAG, entries: filteredEntries.value }],
+      subgroups: [{ tag: OTHER_SUB_TAG, entries: filteredEntries.value, cards: buildSiteCards(filteredEntries.value) }],
     }];
   }
   // 未选标签：按一级标签集合聚合
@@ -296,7 +327,7 @@ const groupedEntries = computed<PrimaryGroup[]>(() => {
     count: items.length,
     // useConfig：分组内按二级细分；未配置：不细分（无"一级"概念，避免再分层）
     subgroups: tag === "未分类" || !useConfig
-      ? [{ tag: OTHER_SUB_TAG, entries: items }]
+      ? [{ tag: OTHER_SUB_TAG, entries: items, cards: buildSiteCards(items) }]
       : buildSubgroups(items, visibleMap.get(tag), tag),
   }));
 });
@@ -483,9 +514,9 @@ async function handleBatchMarkDead() {
   }
 }
 
-/** 判断条目是否不可达（用于 UI 高亮） */
-function isEntryDead(entry: PasswordSummary): boolean {
-  return deadUrls.value.has(entry.url);
+/** 判断卡片是否含不可达条目（用于 UI 高亮） */
+function isCardDead(card: SiteCard): boolean {
+  return card.entries.some((e) => deadUrls.value.has(e.url));
 }
 
 
@@ -571,28 +602,39 @@ onMounted(loadData);
                 <span class="group-count">{{ sub.entries.length }}</span>
               </h4>
               <div class="site-grid">
-                <div
-                  v-for="entry in sub.entries"
-                  :key="entry.id"
-                  class="site-card"
-                  :class="{ 'site-card--dead': isEntryDead(entry) }"
-                  @click="handleOpen(entry)"
-                  @contextmenu="handleEdit(entry, $event)"
+                <n-tooltip
+                  v-for="card in sub.cards"
+                  :key="card.key"
+                  placement="bottom"
+                  :delay="350"
                 >
-                  <div class="card-icon">
-                    <img
-                      v-if="getCachedFavicon(entry.url)"
-                      :src="getCachedFavicon(entry.url)"
-                      :alt="getDisplayName(entry)"
-                      class="favicon"
-                    />
-                    <span v-else class="favicon-fallback">
-                      {{ getDisplayName(entry).charAt(0) }}
-                    </span>
+                  <template #trigger>
+                    <div
+                      class="site-card"
+                      :class="{ 'site-card--dead': isCardDead(card) }"
+                      @click="handleOpen(card.primary)"
+                      @contextmenu="handleEdit(card.primary, $event)"
+                    >
+                      <div class="card-icon">
+                        <img
+                          v-if="getCachedFavicon(card.primary.url)"
+                          :src="getCachedFavicon(card.primary.url)"
+                          :alt="getDisplayName(card.primary)"
+                          class="favicon"
+                        />
+                        <span v-else class="favicon-fallback">
+                          {{ getDisplayName(card.primary).charAt(0) }}
+                        </span>
+                      </div>
+                      <span class="card-name">{{ getDisplayName(card.primary) }}</span>
+                    </div>
+                  </template>
+                  <div class="account-list">
+                    <div v-for="e in card.entries" :key="e.id" class="account-item">
+                      {{ e.userID || '未设置账号' }}
+                    </div>
                   </div>
-                  <span class="card-name">{{ getDisplayName(entry) }}</span>
-                  <span class="card-user" :title="entry.userID || '未设置账号'">{{ entry.userID || '—' }}</span>
-                </div>
+                </n-tooltip>
               </div>
             </template>
           </div>
@@ -745,14 +787,19 @@ onMounted(loadData);
   white-space: nowrap;
 }
 
-.card-user {
-  font-size: 10px;
-  color: inherit;
-  opacity: 0.55;
-  max-width: 90px;
+/* tooltip 内的账号列表 */
+.account-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-width: 260px;
+}
+
+.account-item {
+  font-size: 12px;
+  white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 /* ========== 深色主题：降低卡片视觉密度 ==========
