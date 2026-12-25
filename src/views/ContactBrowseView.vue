@@ -5,7 +5,7 @@
  * 以手机号 / 邮箱为索引查看关联账号：
  * - 顶层分「手机」「邮箱」两类，各自列出号码节点
  * - 号码下按 role（身份）分组；该号码只涉及一个 role 时隐藏这一层
- * - 既无手机也无邮箱的账号归入「未绑定」
+ * - 既无手机也无邮箱的账号归入「未绑定」；账号本身就是已有手机号/邮箱的除外，并入对应节点
  * - 聚合 key 经过归一化（大小写、分隔符、国家码前缀），展示始终用原始写法
  * - 同一账号可同时出现在多个节点下，这是索引视图的固有属性
  */
@@ -402,7 +402,7 @@ onMounted(async () => {
 <template>
   <div class="contact-browse">
     <div class="toolbar">
-      <span class="hint">点击号码展开，双击行进入编辑；同一账号可出现在多个号码下</span>
+      <span class="hint">点击号码展开，双击行进入编辑；同一账号可出现在多个号码下；账号本身是已有手机号/邮箱的未绑定账号会并入对应号码下</span>
       <n-popover trigger="click" placement="bottom-end">
         <template #trigger>
           <n-button quaternary circle size="small" title="列设置">

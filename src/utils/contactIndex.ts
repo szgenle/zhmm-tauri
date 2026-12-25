@@ -3,6 +3,7 @@
  *
  * 「联系方式浏览」视图的纯数据层，不依赖 Vue。
  * 归一化只用于聚合 key，展示始终取用户原始写法。
+ * 账号本身就是已有手机号/邮箱的未绑定条目按隐式绑定并入对应节点。
  */
 import type { PasswordSummary } from "../api";
 
@@ -11,6 +12,8 @@ export type ContactKind = "phone" | "email";
 /** 大陆手机号：允许号段间夹空格/横线，可带 +86 / 0086 / 86 前缀 */
 const PHONE_TOKEN_RE = /(?:\+?86[\s-]?)?1[3-9]\d(?:[\s-]?\d){8}/g;
 const EMAIL_TOKEN_RE = /[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g;
+/** 整串邮箱：判断「账号本身是不是邮箱」用，不允许夹杂质 */
+const EMAIL_WHOLE_RE = /^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$/;
 
 const UNTAGGED_ROLE_LABEL = "未分类";
 
@@ -36,7 +39,7 @@ export interface ContactNode {
 export interface ContactIndex {
   phones: ContactNode[];
   emails: ContactNode[];
-  /** 既没有手机号也没有邮箱的账号 */
+  /** 既没绑定手机号/邮箱、账号本身也不是已有联系方式的账号 */
   unbound: PasswordSummary[];
 }
 
@@ -49,6 +52,18 @@ export function normalizePhone(raw: string): string {
 /** 归一化邮箱：去首尾空白并转小写（主流邮箱服务商本地部分均不区分大小写） */
 export function normalizeEmail(raw: string): string {
   return raw.trim().toLowerCase();
+}
+
+/** 账号整串即大陆手机号（可带国家码/分隔符）时返回归一化 key，否则 undefined */
+function accountPhoneKey(account: string): string | undefined {
+  const norm = normalizePhone(account);
+  return /^1[3-9]\d{9}$/.test(norm) ? norm : undefined;
+}
+
+/** 账号整串即邮箱时返回归一化 key，否则 undefined */
+function accountEmailKey(account: string): string | undefined {
+  const s = account.trim();
+  return EMAIL_WHOLE_RE.test(s) ? normalizeEmail(s) : undefined;
 }
 
 function dedupe(list: string[]): string[] {
@@ -147,11 +162,35 @@ function buildNodes(
 }
 
 export function buildContactIndex(entries: PasswordSummary[]): ContactIndex {
-  return {
-    phones: buildNodes(entries, "phone"),
-    emails: buildNodes(entries, "email"),
-    unbound: entries.filter(
-      (e) => !extractPhones(e.phone).length && !extractEmails(e.email).length
-    ),
-  };
+  const phones = buildNodes(entries, "phone");
+  const emails = buildNodes(entries, "email");
+
+  // 「未绑定」的条目里，账号本身就是已有手机号/邮箱的按隐式绑定处理：
+  // 并入对应联系方式节点，不再留在「未绑定联系方式」中；
+  // 账号对应的联系方式不存在时保持未绑定（不凭账号新建节点）
+  const phoneNodes = new Map(phones.map((n) => [n.key, n] as const));
+  const emailNodes = new Map(emails.map((n) => [n.key, n] as const));
+  const touched = new Set<ContactNode>();
+  const unbound: PasswordSummary[] = [];
+
+  for (const e of entries) {
+    if (extractPhones(e.phone).length || extractEmails(e.email).length) continue;
+    const phoneKey = accountPhoneKey(e.userID);
+    let node: ContactNode | undefined;
+    if (phoneKey !== undefined) node = phoneNodes.get(phoneKey);
+    if (node === undefined) {
+      const emailKey = accountEmailKey(e.userID);
+      if (emailKey !== undefined) node = emailNodes.get(emailKey);
+    }
+    if (node === undefined) {
+      unbound.push(e);
+    } else {
+      node.entries.push(e);
+      touched.add(node);
+    }
+  }
+  // 并入后 role 分桶需要重算
+  for (const n of touched) n.roles = buildRoleBuckets(n.entries);
+
+  return { phones, emails, unbound };
 }
