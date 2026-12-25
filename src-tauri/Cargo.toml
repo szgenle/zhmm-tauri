@@ -68,8 +68,8 @@ parking_lot = "0.12"
 thiserror = "1"
 
 # 导入导出 Excel
-calamine = "0.26"
-rust_xlsxwriter = "0.79"
+calamine = "0.39"
+rust_xlsxwriter = "0.107"
 
 # HTTP（favicon 缓存）
 ureq = "2"

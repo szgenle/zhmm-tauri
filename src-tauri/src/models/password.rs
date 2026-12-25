@@ -209,7 +209,7 @@ impl Drop for PasswordInput {
         self.pwd.zeroize();
         self.totp_secret.zeroize();
         // custom_fields 可能包含敏感信息（身份证/口令卷等），逐项清到字节零值
-        for (_, v) in self.custom_fields.iter_mut() {
+        for v in self.custom_fields.values_mut() {
             v.zeroize();
         }
     }

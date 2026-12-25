@@ -130,7 +130,7 @@ impl VaultState {
                     h.pwd.zeroize();
                 }
                 // 扩展字段可能存证件号/口令卷等，同步 zeroize
-                for (_, v) in e.custom_fields.iter_mut() {
+                for v in e.custom_fields.values_mut() {
                     v.zeroize();
                 }
             }
