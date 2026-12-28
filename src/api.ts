@@ -504,7 +504,9 @@ export type TemplateFieldType =
   | "email"
   | "phone"
   | "multiline"
-  | "date";
+  | "date"
+  // 特殊渲染类型：前端渲染为两步验证配置区，数据落条目 totp_* 字段而非 custom_fields
+  | "totp";
 
 export interface TemplateField {
   key: string;

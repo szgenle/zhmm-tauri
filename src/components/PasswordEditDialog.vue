@@ -1,21 +1,25 @@
 <script setup lang="ts">
 import { computed, reactive, ref, watch } from "vue";
-import { useMessage } from "naive-ui";
+import { useDialog, useMessage } from "naive-ui";
 import { DiceOutline, PricetagsOutline, SparklesOutline } from "@vicons/ionicons5";
 import {
   api,
   type AccountTemplate,
   type PasswordEntry,
   type PasswordInput,
+  type TemplateField,
 } from "../api";
 import PasswordStrengthBar from "./PasswordStrengthBar.vue";
 import RandomPasswordDialog from "./RandomPasswordDialog.vue";
 import AddRoleDialog from "./AddRoleDialog.vue";
 import TagPickerDialog from "./TagPickerDialog.vue";
+import TemplateFieldInput from "./TemplateFieldInput.vue";
+import ModulePickerDialog from "./ModulePickerDialog.vue";
 import {
   pickRecommendation,
   type MatchResult,
 } from "../utils/templateMatcher";
+import { BUILTIN_MODULES, type FieldModule } from "../utils/builtinModules";
 import TotpSetupDrawer from "./TotpSetupDrawer.vue";
 import { handleDragRegionMouseDown } from "../utils/windowDrag";
 
@@ -31,6 +35,7 @@ const emit = defineEmits<{
 }>();
 
 const message = useMessage();
+const dialog = useDialog();
 
 const editing = ref(false);
 const form = reactive<Required<PasswordInput>>({
@@ -95,6 +100,97 @@ function dismissRecommendation() {
   const r = recommendation.value;
   if (!r) return;
   dismissedRecommendIds.value.add(r.template.id);
+}
+
+// ===== 数据模组装配 =====
+// 装配状态不落盘：打开时从条目数据反推，保存时由数据本身说话
+const assembledModuleIds = ref<Set<string>>(new Set());
+const showModulePicker = ref(false);
+
+/** 模组是否有已填数据（totp 字段看密钥，普通字段看 custom_fields） */
+function moduleHasData(mod: FieldModule): boolean {
+  return mod.fields.some((f) =>
+    f.field_type === "totp" ? !!form.totp_secret : !!form.custom_fields[f.key]
+  );
+}
+
+/** 从条目数据反推装配状态（有数据的模组视为已装配） */
+function detectAssembledModules(): Set<string> {
+  return new Set(BUILTIN_MODULES.filter((m) => moduleHasData(m)).map((m) => m.id));
+}
+
+const assembledModules = computed<FieldModule[]>(() =>
+  BUILTIN_MODULES.filter((m) => assembledModuleIds.value.has(m.id))
+);
+const assembledModuleIdList = computed(() =>
+  assembledModules.value.map((m) => m.id)
+);
+const filledModuleIds = computed(() =>
+  assembledModules.value.filter((m) => moduleHasData(m)).map((m) => m.id)
+);
+
+/** 模板字段中的普通字段（totp 类型由 TOTP 配置区统一渲染） */
+const tplPlainFields = computed<TemplateField[]>(() =>
+  (currentTemplate.value?.fields || []).filter((f) => f.field_type !== "totp")
+);
+
+/** 模组中需要独立渲染的字段：剔除 totp（由 TOTP 配置区承载）与被当前模板覆盖的 key（模板优先） */
+function modulePlainFields(mod: FieldModule): TemplateField[] {
+  const tplKeys = new Set((currentTemplate.value?.fields || []).map((f) => f.key));
+  return mod.fields.filter((f) => f.field_type !== "totp" && !tplKeys.has(f.key));
+}
+
+/** 需要独立小节的模组（字段全被模板覆盖或纯 totp 模组时不渲染小节） */
+const sectionModules = computed<FieldModule[]>(() =>
+  assembledModules.value.filter((m) => modulePlainFields(m).length > 0)
+);
+
+/** TOTP 配置区激活：当前模板含 totp 字段，或装配了含 totp 字段的模组 */
+const totpActive = computed(
+  () =>
+    (currentTemplate.value?.fields || []).some((f) => f.field_type === "totp") ||
+    assembledModules.value.some((m) => m.fields.some((f) => f.field_type === "totp"))
+);
+
+/** 清除模组已填数据（totp 重置四件套，普通字段删 custom_fields 键） */
+function clearModuleData(mod: FieldModule) {
+  for (const f of mod.fields) {
+    if (f.field_type === "totp") {
+      form.totp_secret = "";
+      form.totp_algo = "";
+      form.totp_digits = 6;
+      form.totp_period = 30;
+    } else {
+      delete form.custom_fields[f.key];
+    }
+  }
+}
+
+/** 勾选弹窗确定：diff 出移除项；移除含数据的模组需确认后一并清除 */
+function onModulePickerConfirm(next: string[]) {
+  const nextSet = new Set(next);
+  const removed = assembledModules.value.filter((m) => !nextSet.has(m.id));
+  const apply = () => {
+    for (const m of removed) clearModuleData(m);
+    assembledModuleIds.value = nextSet;
+  };
+  const withData = removed.filter((m) => moduleHasData(m));
+  if (withData.length === 0) {
+    apply();
+    return;
+  }
+  dialog.warning({
+    title: "移除数据模组",
+    content: `移除「${withData.map((m) => m.name).join("、")}」将同时清除已填写的数据，确定移除？`,
+    positiveText: "移除并清除",
+    negativeText: "取消",
+    onPositiveClick: apply,
+  });
+}
+
+/** 模组 chip 上的快捷移除 */
+function removeModule(mod: FieldModule) {
+  onModulePickerConfirm(assembledModuleIdList.value.filter((id) => id !== mod.id));
 }
 
 // TOTP 配置抽屉：从主表单拆出，避免表单过长把底部按钮挤出屏幕
@@ -190,6 +286,7 @@ watch(
   (visible) => {
     if (!visible) {
       showTotpDrawer.value = false;
+      showModulePicker.value = false;
       return;
     }
     const source = props.editEntry || props.prefillEntry || null;
@@ -213,6 +310,7 @@ watch(
     } else {
       resetForm();
     }
+    assembledModuleIds.value = detectAssembledModules();
     dismissedRecommendIds.value = new Set();
     loadRoles();
     loadTemplates();
@@ -299,10 +397,18 @@ async function handleSave() {
   }
   editing.value = true;
   try {
-    // 只传当前模板声明过的 custom_fields key（避免切换模板后还带孤儿字段）
-    const allowedKeys = currentTemplate.value
-      ? new Set(currentTemplate.value.fields.map((f) => f.key))
-      : null;
+    // 只传当前模板与已装配模组声明过的 custom_fields key（避免切换后还带孤儿字段）；
+    // 两者都未声明时不过滤，兼容无模板条目的历史扩展数据
+    const declared = new Set<string>();
+    for (const f of currentTemplate.value?.fields || []) {
+      if (f.field_type !== "totp") declared.add(f.key);
+    }
+    for (const m of assembledModules.value) {
+      for (const f of m.fields) {
+        if (f.field_type !== "totp") declared.add(f.key);
+      }
+    }
+    const allowedKeys = declared.size > 0 ? declared : null;
     const trimmedCustom: Record<string, string> = {};
     for (const [k, v] of Object.entries(form.custom_fields || {})) {
       const val = (v ?? "").toString();
@@ -398,6 +504,23 @@ function onTagPickerUpdate(next: string[]) {
           placeholder="可选：按账号类型附加业务字段"
         />
       </n-form-item>
+      <n-form-item label="数据模组">
+        <div style="display: flex; align-items: center; flex-wrap: wrap; gap: 6px; width: 100%">
+          <n-tag
+            v-for="mod in assembledModules"
+            :key="mod.id"
+            size="small"
+            :bordered="false"
+            closable
+            @close="removeModule(mod)"
+          >
+            {{ mod.icon }} {{ mod.name }}
+          </n-tag>
+          <n-button size="small" secondary @click="showModulePicker = true">
+            + 装配
+          </n-button>
+        </div>
+      </n-form-item>
       <n-alert
         v-if="showRecommendation"
         type="info"
@@ -474,41 +597,41 @@ function onTagPickerUpdate(next: string[]) {
       <n-form-item label="备注">
         <n-input v-model:value="form.desc" type="textarea" :rows="3" />
       </n-form-item>
-      <!-- 动态模板字段（v2.0+） -->
-      <template v-if="currentTemplate && currentTemplate.fields.length > 0">
+      <!-- 动态模板字段（v2.0+）；totp 类型由下方 TOTP 配置区统一渲染 -->
+      <template v-if="tplPlainFields.length > 0">
         <n-divider style="margin: 12px 0 8px">
-          {{ currentTemplate.icon }} {{ currentTemplate.name }} 业务字段
+          {{ currentTemplate!.icon }} {{ currentTemplate!.name }} 业务字段
         </n-divider>
         <n-form-item
-          v-for="f in currentTemplate.fields"
+          v-for="f in tplPlainFields"
           :key="f.key"
           :label="f.label"
         >
-          <n-input
-            v-if="f.field_type === 'multiline'"
+          <TemplateFieldInput
+            :field="f"
             :value="form.custom_fields[f.key] || ''"
-            type="textarea"
-            :rows="3"
-            :placeholder="f.placeholder"
-            @update:value="(v: string) => (form.custom_fields[f.key] = v)"
-          />
-          <n-input
-            v-else-if="f.field_type === 'secret'"
-            :value="form.custom_fields[f.key] || ''"
-            type="password"
-            show-password-on="click"
-            :placeholder="f.placeholder"
-            @update:value="(v: string) => (form.custom_fields[f.key] = v)"
-          />
-          <n-input
-            v-else
-            :value="form.custom_fields[f.key] || ''"
-            :placeholder="f.placeholder"
             @update:value="(v: string) => (form.custom_fields[f.key] = v)"
           />
         </n-form-item>
       </template>
-      <n-divider style="margin: 12px 0 8px">两步验证 (TOTP)</n-divider>
+      <!-- 已装配的数据模组小节（totp 模组由下方 TOTP 配置区承载） -->
+      <template v-for="mod in sectionModules" :key="mod.id">
+        <n-divider style="margin: 12px 0 8px">{{ mod.icon }} {{ mod.name }}</n-divider>
+        <n-form-item
+          v-for="f in modulePlainFields(mod)"
+          :key="f.key"
+          :label="f.label"
+        >
+          <TemplateFieldInput
+            :field="f"
+            :value="form.custom_fields[f.key] || ''"
+            @update:value="(v: string) => (form.custom_fields[f.key] = v)"
+          />
+        </n-form-item>
+      </template>
+      <!-- TOTP 配置区：模板含 totp 字段或装配了 TOTP 模组时显示 -->
+      <template v-if="totpActive">
+      <n-divider style="margin: 12px 0 8px">🔑 两步验证 (TOTP)</n-divider>
       <n-form-item label="状态" :show-feedback="false">
         <div style="display: flex; align-items: center; gap: 10px; width: 100%">
           <n-tag v-if="form.totp_secret" type="success" size="small" :bordered="false">
@@ -528,6 +651,7 @@ function onTagPickerUpdate(next: string[]) {
           </n-button>
         </div>
       </n-form-item>
+      </template>
     </n-form>
     <template #footer>
       <n-space justify="end">
@@ -570,5 +694,14 @@ function onTagPickerUpdate(next: string[]) {
     :initial="totpInitial"
     @confirm="onTotpConfirm"
     @suggest-user-id="onSuggestUserId"
+  />
+
+  <!-- 数据模组装配弹窗 -->
+  <ModulePickerDialog
+    v-model:show="showModulePicker"
+    :modules="BUILTIN_MODULES"
+    :selected="assembledModuleIdList"
+    :filled="filledModuleIds"
+    @confirm="onModulePickerConfirm"
   />
 </template>

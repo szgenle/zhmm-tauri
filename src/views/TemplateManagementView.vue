@@ -71,6 +71,7 @@ const fieldTypeOptions: { label: string; value: TemplateFieldType }[] = [
   { label: "邮箱", value: "email" },
   { label: "电话", value: "phone" },
   { label: "日期", value: "date" },
+  { label: "两步验证 (TOTP)", value: "totp" },
 ];
 
 function resetForm() {

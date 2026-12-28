@@ -14,6 +14,8 @@ use super::{
 /// 字段表现为字符串 + UI 提示，不在序列化层区分加密。
 /// `Url` / `Email` / `Phone` 仅为 UI 输入提示与点击动作提示，
 /// 底层仍以 `String` 存以便跨项目复用。
+/// `Totp` 为特殊渲染类型：前端渲染为两步验证配置区，
+/// 数据落条目的 totp_* 内置字段而非 custom_fields（key 不参与存储）。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "snake_case")]
 pub enum TemplateFieldType {
@@ -25,6 +27,8 @@ pub enum TemplateFieldType {
     Phone,
     Multiline,
     Date,
+    /// 两步验证（TOTP）配置；数据不存 custom_fields，落条目 totp_* 内置字段
+    Totp,
 }
 
 /// 账号模板中的单个字段定义
