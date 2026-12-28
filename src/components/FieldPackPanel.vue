@@ -72,7 +72,6 @@ onBeforeUnmount(() => {
         size="small"
         :title="`${icon} ${title}`.trim()"
         closable
-        style="box-shadow: var(--app-shadow-lg)"
         content-style="flex: 1 1 auto; min-height: 0; overflow-y: auto"
         @close="emit('close')"
       >
@@ -111,5 +110,10 @@ onBeforeUnmount(() => {
 .pack-panel > :deep(.n-card) {
   flex: 1 1 auto;
   min-height: 0;
+  /* 面板会压在列表 / 编辑窗口的文字上：卡片色若带透明度（清透玻璃主题），底下的字会透出来，
+     改用 Card 主题自带的 --n-color-modal（实色），与 n-modal 弹窗同一个面子 */
+  background-color: var(--n-color-modal);
+  /* global.css 给所有 .n-card 的小阴影带 !important，会盖掉内联样式；浮层靠更大的阴影和底下窗口分界 */
+  box-shadow: var(--app-shadow-lg) !important;
 }
 </style>
