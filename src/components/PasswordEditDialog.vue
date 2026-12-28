@@ -14,7 +14,7 @@ import RandomPasswordDialog from "./RandomPasswordDialog.vue";
 import AddRoleDialog from "./AddRoleDialog.vue";
 import TagPickerDialog from "./TagPickerDialog.vue";
 import TemplateFieldInput from "./TemplateFieldInput.vue";
-import ModulePickerDialog from "./ModulePickerDialog.vue";
+import AssemblyPickerDialog from "./AssemblyPickerDialog.vue";
 import {
   pickRecommendation,
   type MatchResult,
@@ -56,20 +56,20 @@ const form = reactive<Required<PasswordInput>>({
   custom_fields: {} as Record<string, string>,
 });
 
-// 模板状态
+// 模板状态：模板在装配弹窗中单选，选中即写入 template_id（列表页据此渲染扩展字段列）
 const templates = ref<AccountTemplate[]>([]);
-const templateOptions = computed(() => [
-  { label: "无模板", value: "" },
-  ...templates.value.map((t) => ({
-    label: t.icon ? `${t.icon} ${t.name}` : t.name,
-    value: t.id,
-  })),
-]);
 const currentTemplate = computed<AccountTemplate | null>(() =>
   templates.value.find((t) => t.id === form.template_id) || null,
 );
+/** 当前模板字段是否已有数据（装配弹窗「已填」标记；totp 四件套不计入） */
+const filledTemplateIds = computed<string[]>(() =>
+  currentTemplate.value && hasPlainData(currentTemplate.value.fields)
+    ? [currentTemplate.value.id]
+    : [],
+);
 
-// 模板自动推荐（alpha.2）：根据 url / name / role / desc 实时评分
+// 模板自动识别：根据 url / name / role / desc 实时评分；
+// 命中后在表单顶部提示一键装配，同时在装配弹窗内置顶标记
 const recommendation = computed<MatchResult | null>(() => {
   if (!templates.value.length) return null;
   // 已选中同一推荐或被用户主动选了其他模板时不提示
@@ -101,16 +101,28 @@ function dismissRecommendation() {
   if (!r) return;
   dismissedRecommendIds.value.add(r.template.id);
 }
+/** 装配弹窗内推荐标记的原因文案 */
+const recommendReason = computed(
+  () => recommendation.value?.reasons[0] || "",
+);
 
-// ===== 数据模组装配 =====
-// 装配状态不落盘：打开时从条目数据反推，保存时由数据本身说话
+// ===== 装配（模板单选 + 数据模组多选） =====
+// 模板装配状态落条目 template_id；模组装配状态不落盘：打开时从条目数据反推，保存时由数据本身说话
 const assembledModuleIds = ref<Set<string>>(new Set());
-const showModulePicker = ref(false);
+const showAssemblyPicker = ref(false);
+
+/** 字段组中是否有已填的普通字段（totp 四件套单独裁决，见 onAssemblyConfirm） */
+function hasPlainData(fields: TemplateField[]): boolean {
+  return fields.some(
+    (f) => f.field_type !== "totp" && !!form.custom_fields[f.key],
+  );
+}
 
 /** 模组是否有已填数据（totp 字段看密钥，普通字段看 custom_fields） */
 function moduleHasData(mod: FieldModule): boolean {
-  return mod.fields.some((f) =>
-    f.field_type === "totp" ? !!form.totp_secret : !!form.custom_fields[f.key]
+  return (
+    (mod.fields.some((f) => f.field_type === "totp") && !!form.totp_secret) ||
+    hasPlainData(mod.fields)
   );
 }
 
@@ -152,45 +164,86 @@ const totpActive = computed(
     assembledModules.value.some((m) => m.fields.some((f) => f.field_type === "totp"))
 );
 
-/** 清除模组已填数据（totp 重置四件套，普通字段删 custom_fields 键） */
-function clearModuleData(mod: FieldModule) {
-  for (const f of mod.fields) {
-    if (f.field_type === "totp") {
-      form.totp_secret = "";
-      form.totp_algo = "";
-      form.totp_digits = 6;
-      form.totp_period = 30;
-    } else {
-      delete form.custom_fields[f.key];
-    }
+/** 清除字段组的普通字段数据；totp 由装配结果统一裁决（见 onAssemblyConfirm） */
+function clearPlainFields(fields: TemplateField[]) {
+  for (const f of fields) {
+    if (f.field_type !== "totp") delete form.custom_fields[f.key];
   }
 }
 
-/** 勾选弹窗确定：diff 出移除项；移除含数据的模组需确认后一并清除 */
-function onModulePickerConfirm(next: string[]) {
-  const nextSet = new Set(next);
-  const removed = assembledModules.value.filter((m) => !nextSet.has(m.id));
+function resetTotp() {
+  form.totp_secret = "";
+  form.totp_algo = "";
+  form.totp_digits = 6;
+  form.totp_period = 30;
+}
+
+/**
+ * 装配弹窗「确定」与 chip 移除的统一入口。
+ * 模板单选变更 + 模组多选变更一起结算；被移除且含数据的项需确认后清除。
+ * TOTP 四件套可能被模板与模组同时声明——装配后无任何声明方时才重置。
+ */
+function onAssemblyConfirm(next: {
+  templateId: string;
+  moduleIds: string[];
+}) {
+  const prevTpl = currentTemplate.value;
+  const tplChanged = (prevTpl?.id || "") !== next.templateId;
+  const nextModSet = new Set(next.moduleIds);
+  const removedMods = assembledModules.value.filter(
+    (m) => !nextModSet.has(m.id),
+  );
+  const nextTpl =
+    templates.value.find((t) => t.id === next.templateId) || null;
+  const nextMods = BUILTIN_MODULES.filter((m) => nextModSet.has(m.id));
+  const totpStillNeeded =
+    (nextTpl?.fields || []).some((f) => f.field_type === "totp") ||
+    nextMods.some((m) =>
+      m.fields.some((f) => f.field_type === "totp"),
+    );
+
+  const wipe: string[] = [];
+  if (tplChanged && prevTpl && hasPlainData(prevTpl.fields)) {
+    wipe.push(`模板「${prevTpl.name}」的字段`);
+  }
+  for (const m of removedMods) {
+    if (hasPlainData(m.fields)) wipe.push(`模组「${m.name}」`);
+  }
+  if (!totpStillNeeded && form.totp_secret) wipe.push("两步验证配置");
+
   const apply = () => {
-    for (const m of removed) clearModuleData(m);
-    assembledModuleIds.value = nextSet;
+    if (tplChanged && prevTpl) clearPlainFields(prevTpl.fields);
+    for (const m of removedMods) clearPlainFields(m.fields);
+    if (!totpStillNeeded) resetTotp();
+    form.template_id = next.templateId;
+    assembledModuleIds.value = nextModSet;
   };
-  const withData = removed.filter((m) => moduleHasData(m));
-  if (withData.length === 0) {
+
+  if (wipe.length === 0) {
     apply();
     return;
   }
   dialog.warning({
-    title: "移除数据模组",
-    content: `移除「${withData.map((m) => m.name).join("、")}」将同时清除已填写的数据，确定移除？`,
+    title: "移除装配",
+    content: `将同时清除：${wipe.join("、")}。确定继续？`,
     positiveText: "移除并清除",
     negativeText: "取消",
     onPositiveClick: apply,
   });
 }
 
-/** 模组 chip 上的快捷移除 */
+/** 装配 chip 上的快捷移除 */
 function removeModule(mod: FieldModule) {
-  onModulePickerConfirm(assembledModuleIdList.value.filter((id) => id !== mod.id));
+  onAssemblyConfirm({
+    templateId: form.template_id,
+    moduleIds: assembledModuleIdList.value.filter((id) => id !== mod.id),
+  });
+}
+function removeTemplate() {
+  onAssemblyConfirm({
+    templateId: "",
+    moduleIds: assembledModuleIdList.value,
+  });
 }
 
 // TOTP 配置抽屉：从主表单拆出，避免表单过长把底部按钮挤出屏幕
@@ -286,7 +339,7 @@ watch(
   (visible) => {
     if (!visible) {
       showTotpDrawer.value = false;
-      showModulePicker.value = false;
+      showAssemblyPicker.value = false;
       return;
     }
     const source = props.editEntry || props.prefillEntry || null;
@@ -487,15 +540,18 @@ function onTagPickerUpdate(next: string[]) {
           </n-button>
         </n-input-group>
       </n-form-item>
-      <n-form-item label="模板">
-        <n-select
-          v-model:value="form.template_id"
-          :options="templateOptions"
-          placeholder="可选：按账号类型附加业务字段"
-        />
-      </n-form-item>
-      <n-form-item label="数据模组">
+      <n-form-item label="装配">
         <div style="display: flex; align-items: center; flex-wrap: wrap; gap: 6px; width: 100%">
+          <n-tag
+            v-if="currentTemplate"
+            size="small"
+            type="info"
+            :bordered="false"
+            closable
+            @close="removeTemplate"
+          >
+            {{ currentTemplate.icon }} {{ currentTemplate.name }}
+          </n-tag>
           <n-tag
             v-for="mod in assembledModules"
             :key="mod.id"
@@ -506,7 +562,7 @@ function onTagPickerUpdate(next: string[]) {
           >
             {{ mod.icon }} {{ mod.name }}
           </n-tag>
-          <n-button size="small" secondary @click="showModulePicker = true">
+          <n-button size="small" secondary @click="showAssemblyPicker = true">
             + 装配
           </n-button>
         </div>
@@ -519,11 +575,11 @@ function onTagPickerUpdate(next: string[]) {
       >
         <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;font-size:13px">
           <span>
-            建议应用「{{ recommendation!.template.icon ? recommendation!.template.icon + ' ' : '' }}{{ recommendation!.template.name }}」模板
+            识别到可能是「{{ recommendation!.template.icon ? recommendation!.template.icon + ' ' : '' }}{{ recommendation!.template.name }}」账号，装配对应模板？
             <span style="color:var(--n-text-color-3);font-size:12px;margin-left:4px">（{{ recommendation!.reasons[0] }}）</span>
           </span>
           <n-space :size="6">
-            <n-button size="tiny" type="primary" @click="applyRecommendation">应用</n-button>
+            <n-button size="tiny" type="primary" @click="applyRecommendation">装配</n-button>
             <n-button size="tiny" quaternary @click="dismissRecommendation">忽略</n-button>
           </n-space>
         </div>
@@ -686,12 +742,17 @@ function onTagPickerUpdate(next: string[]) {
     @suggest-user-id="onSuggestUserId"
   />
 
-  <!-- 数据模组装配弹窗 -->
-  <ModulePickerDialog
-    v-model:show="showModulePicker"
+  <!-- 装配弹窗：模板单选 + 数据模组多选 -->
+  <AssemblyPickerDialog
+    v-model:show="showAssemblyPicker"
+    :templates="templates"
+    :recommended-id="recommendation?.template.id || ''"
+    :recommend-reason="recommendReason"
+    :selected-template-id="form.template_id"
+    :filled-template-ids="filledTemplateIds"
     :modules="BUILTIN_MODULES"
-    :selected="assembledModuleIdList"
-    :filled="filledModuleIds"
-    @confirm="onModulePickerConfirm"
+    :selected-modules="assembledModuleIdList"
+    :filled-modules="filledModuleIds"
+    @confirm="onAssemblyConfirm"
   />
 </template>

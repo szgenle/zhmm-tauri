@@ -12,9 +12,9 @@ export {}
 declare module 'vue' {
   export interface GlobalComponents {
     AddRoleDialog: typeof import('./components/AddRoleDialog.vue')['default']
+    AssemblyPickerDialog: typeof import('./components/AssemblyPickerDialog.vue')['default']
     BackupListDialog: typeof import('./components/BackupListDialog.vue')['default']
     CreateVaultDialog: typeof import('./components/CreateVaultDialog.vue')['default']
-    ModulePickerDialog: typeof import('./components/ModulePickerDialog.vue')['default']
     NAlert: typeof import('naive-ui')['NAlert']
     NButton: typeof import('naive-ui')['NButton']
     NCard: typeof import('naive-ui')['NCard']

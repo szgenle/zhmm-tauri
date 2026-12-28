@@ -197,6 +197,28 @@ pub fn default_templates() -> Vec<AccountTemplate> {
             icon: "📱".into(),
             fields: vec![
                 TemplateField {
+                    key: "carrier".into(),
+                    label: "运营商".into(),
+                    field_type: TemplateFieldType::Text,
+                    required: false,
+                    placeholder: "移动 / 联通 / 电信 / 广电".into(),
+                },
+                // 值填「主卡」或「副卡」
+                TemplateField {
+                    key: "primary".into(),
+                    label: "主/副卡".into(),
+                    field_type: TemplateFieldType::Text,
+                    required: false,
+                    placeholder: "主卡 / 副卡".into(),
+                },
+                TemplateField {
+                    key: "plan".into(),
+                    label: "套餐".into(),
+                    field_type: TemplateFieldType::Text,
+                    required: false,
+                    placeholder: "如：29 元 100G，合约至 2027-06".into(),
+                },
+                TemplateField {
                     key: "pin".into(),
                     label: "PIN 码".into(),
                     field_type: TemplateFieldType::Secret,
