@@ -4,8 +4,8 @@
  *
  * 定位与层级由父组件决定：父组件按「先右后左、先上后下」算好 left/top 传入，
  * 并在挂载后通过 resize 事件拿到实际高度，用于叠放后续面板。
- * 自身只负责：高度贴内容（超出视口时内容区滚动、头尾钉住）、字段渲染，
- * 以及模板自带 totp 字段时的 TOTP 状态行入口。
+ * 自身只负责：高度贴内容（超出视口时内容区滚动、头尾钉住）与普通字段渲染；
+ * 装配项声明了 totp 字段时，由父组件经 totp 插槽放入 TOTP 配置表单，面板本身不关心 TOTP。
  * 字段值不拷贝：values 只读，所有输入经 update:field 交回父组件直接写表单。
  */
 import { onBeforeUnmount, onMounted, ref } from "vue";
@@ -31,13 +31,10 @@ defineProps<{
   width: number;
   /** 首次测高定位前隐藏，避免在临时位置闪一下 */
   placed: boolean;
-  /** 模板自带 totp 字段时显示的状态行；无则不传 */
-  totpRow?: { configured: boolean; summary: string };
 }>();
 
 const emit = defineEmits<{
   (e: "close"): void;
-  (e: "open-totp"): void;
   (e: "update:field", key: string, v: string): void;
   (e: "resize", h: number): void;
 }>();
@@ -87,33 +84,8 @@ onBeforeUnmount(() => {
               @update:value="(v: string) => emit('update:field', f.key, v)"
             />
           </n-form-item>
-          <n-form-item v-if="totpRow" label="两步验证" :show-feedback="false">
-            <div style="display: flex; align-items: center; gap: 10px; width: 100%">
-              <n-tag
-                v-if="totpRow.configured"
-                type="success"
-                size="small"
-                :bordered="false"
-              >
-                已配置
-              </n-tag>
-              <n-tag v-else size="small" :bordered="false">未启用</n-tag>
-              <span
-                v-if="totpRow.configured"
-                style="font-size: 12px; color: var(--n-text-color-3)"
-              >
-                {{ totpRow.summary }}
-              </span>
-              <n-button
-                size="small"
-                secondary
-                style="margin-left: auto"
-                @click="emit('open-totp')"
-              >
-                {{ totpRow.configured ? "修改" : "设置" }}
-              </n-button>
-            </div>
-          </n-form-item>
+          <!-- totp 字段：父组件决定放什么（TotpConfigForm），与普通字段同处一个 n-form 内保持行距一致 -->
+          <slot name="totp" />
         </n-form>
         <template #footer>
           <n-space justify="end">

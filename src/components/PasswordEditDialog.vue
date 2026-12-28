@@ -20,7 +20,7 @@ import {
   type MatchResult,
 } from "../utils/templateMatcher";
 import { BUILTIN_MODULES, type FieldModule } from "../utils/builtinModules";
-import TotpSetupDrawer from "./TotpSetupDrawer.vue";
+import TotpConfigForm, { type TotpConfig } from "./TotpConfigForm.vue";
 import { handleDragRegionMouseDown } from "../utils/windowDrag";
 
 const props = defineProps<{
@@ -285,9 +285,14 @@ function panelSource(key: string) {
     : BUILTIN_MODULES.find((m) => `mod:${m.id}` === key) || null;
 }
 
-/** 面板要渲染的普通字段（totp 另走 TOTP 抽屉） */
+/** 面板要渲染的普通字段（totp 字段由 totp 插槽里的 TotpConfigForm 承载） */
 function panelFields(key: string): TemplateField[] {
   return (panelSource(key)?.fields || []).filter((f) => f.field_type !== "totp");
+}
+
+/** 装配项是否声明了 totp 字段——是则它的面板里直接配 TOTP */
+function panelHasTotp(key: string): boolean {
+  return !!panelSource(key)?.fields.some((f) => f.field_type === "totp");
 }
 
 /** 胶囊上的填充进度：普通字段 n/m；纯 totp 项显示配置状态 */
@@ -384,15 +389,7 @@ function layoutPanels() {
 
 function openPack(key: string) {
   if (openPanels.value.some((p) => p.key === key)) return;
-  const src = panelSource(key);
-  if (!src) return;
-  // 没有普通字段的项（纯 totp 模板 / 模组）不开面板，直接进 TOTP 专用抽屉
-  if (panelFields(key).length === 0) {
-    if (src.fields.some((f) => f.field_type === "totp")) {
-      showTotpDrawer.value = true;
-    }
-    return;
-  }
+  if (!panelSource(key)) return;
   if (!openPanels.value.length) ensureShift();
   openPanels.value.push({ key, x: 0, y: 0, h: 0, placed: false });
 }
@@ -437,26 +434,22 @@ onBeforeUnmount(() => {
   stopEditObserver();
 });
 
-// TOTP 配置抽屉：从主表单拆出，避免表单过长把底部按钮挤出屏幕
-const showTotpDrawer = ref(false);
-const totpInitial = computed(() => ({
-  secret: form.totp_secret,
-  algo: form.totp_algo,
-  digits: form.totp_digits,
-  period: form.totp_period,
-}));
-const totpSummary = computed(() => {
-  if (!form.totp_secret) return "";
-  const algo = form.totp_algo || "SHA1";
-  return `${algo} · ${form.totp_digits} 位 · ${form.totp_period} 秒`;
+// TOTP 四件套：装配项声明了 totp 字段时，在它的面板里经 TotpConfigForm 直接编辑，
+// 由可写 computed 整对象写回表单（与面板内普通字段的即时写回一致，保存才落库）
+const totpModel = computed<TotpConfig>({
+  get: () => ({
+    secret: form.totp_secret,
+    algo: form.totp_algo,
+    digits: form.totp_digits,
+    period: form.totp_period,
+  }),
+  set: (v) => {
+    form.totp_secret = v.secret;
+    form.totp_algo = v.algo;
+    form.totp_digits = v.digits;
+    form.totp_period = v.period;
+  },
 });
-
-function onTotpConfirm(v: { secret: string; algo: string; digits: number; period: number }) {
-  form.totp_secret = v.secret;
-  form.totp_algo = v.algo;
-  form.totp_digits = v.digits;
-  form.totp_period = v.period;
-}
 
 // otpauth 导入时服务方携带的账号名，仅在表单账号为空时回填
 function onSuggestUserId(v: string) {
@@ -529,7 +522,6 @@ watch(
   () => props.show,
   (visible) => {
     if (!visible) {
-      showTotpDrawer.value = false;
       showAssemblyPicker.value = false;
       openPanels.value = [];
       editShiftX.value = 0;
@@ -883,14 +875,6 @@ function onTagPickerUpdate(next: string[]) {
     @update:selected-tags="onTagPickerUpdate"
   />
 
-  <!-- TOTP 配置抽屉 -->
-  <TotpSetupDrawer
-    v-model:show="showTotpDrawer"
-    :initial="totpInitial"
-    @confirm="onTotpConfirm"
-    @suggest-user-id="onSuggestUserId"
-  />
-
   <!-- 装配弹窗：模板单选 + 数据模组多选 -->
   <AssemblyPickerDialog
     v-model:show="showAssemblyPicker"
@@ -905,7 +889,7 @@ function onTagPickerUpdate(next: string[]) {
     @confirm="onAssemblyConfirm"
   />
 
-  <!-- 字段包浮动面板：已装配项的字段在编辑窗口旁的紧凑面板里编辑 -->
+  <!-- 字段包浮动面板：已装配项的字段在编辑窗口旁的紧凑面板里编辑；声明了 totp 的项在面板内直接配 TOTP -->
   <FieldPackPanel
     v-for="p in openPanels"
     :key="p.key"
@@ -917,16 +901,18 @@ function onTagPickerUpdate(next: string[]) {
     :y="p.y"
     :width="EDIT_W"
     :placed="p.placed"
-    :totp-row="
-      panelSource(p.key)?.fields.some((f) => f.field_type === 'totp')
-        ? { configured: !!form.totp_secret, summary: totpSummary }
-        : undefined
-    "
     @close="closePack(p.key)"
-    @open-totp="showTotpDrawer = true"
     @update:field="(k: string, v: string) => (form.custom_fields[k] = v)"
     @resize="(h: number) => onPanelResize(p.key, h)"
-  />
+  >
+    <template #totp>
+      <TotpConfigForm
+        v-if="panelHasTotp(p.key)"
+        v-model="totpModel"
+        @suggest-user-id="onSuggestUserId"
+      />
+    </template>
+  </FieldPackPanel>
 </template>
 
 <style scoped>

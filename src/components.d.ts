@@ -24,8 +24,6 @@ declare module 'vue' {
     NDataTable: typeof import('naive-ui')['NDataTable']
     NDialogProvider: typeof import('naive-ui')['NDialogProvider']
     NDivider: typeof import('naive-ui')['NDivider']
-    NDrawer: typeof import('naive-ui')['NDrawer']
-    NDrawerContent: typeof import('naive-ui')['NDrawerContent']
     NDropdown: typeof import('naive-ui')['NDropdown']
     NDynamicTags: typeof import('naive-ui')['NDynamicTags']
     NEmpty: typeof import('naive-ui')['NEmpty']
@@ -69,7 +67,7 @@ declare module 'vue' {
     TagSidebar: typeof import('./components/TagSidebar.vue')['default']
     TemplateFieldInput: typeof import('./components/TemplateFieldInput.vue')['default']
     TotpCell: typeof import('./components/TotpCell.vue')['default']
-    TotpSetupDrawer: typeof import('./components/TotpSetupDrawer.vue')['default']
+    TotpConfigForm: typeof import('./components/TotpConfigForm.vue')['default']
     UnlockDialog: typeof import('./components/UnlockDialog.vue')['default']
     WelcomeWidget: typeof import('./components/WelcomeWidget.vue')['default']
   }

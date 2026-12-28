@@ -1,69 +1,60 @@
-<script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue";
-import { useMessage } from "naive-ui";
-import { api } from "../api";
-import { decodeQrImage } from "../utils/qrDecode";
-import { handleDragRegionMouseDown } from "../utils/windowDrag";
+<script lang="ts">
+// 模块级：文档级「粘贴图片 / 拖入图片」的接收者登记。
+// 多个面板可同时含 TOTP 表单（模板与 TOTP 模组都声明了 totp 字段），
+// 全局事件只由最上层（最后挂载）的那一个响应，避免同一张图识别两遍、提示弹两次。
+let totpFormSeq = 0;
+const totpFormStack: number[] = [];
 
-interface TotpConfig {
+export interface TotpConfig {
   secret: string;
   algo: string;
   digits: number;
   period: number;
 }
 
-const props = defineProps<{
-  show: boolean;
-  initial?: TotpConfig | null;
-}>();
+const ALGO_OPTIONS = [
+  { label: "默认 (SHA1)", value: "" },
+  { label: "SHA1", value: "SHA1" },
+  { label: "SHA256", value: "SHA256" },
+  { label: "SHA512", value: "SHA512" },
+  { label: "SM3 (国密扩展，仅 zhmm 互通)", value: "SM3" },
+];
+</script>
 
+<script setup lang="ts">
+/**
+ * TOTP 配置表单：二维码识别（粘贴 / 拖入 / 选图）、otpauth 导入、密钥 / 算法 / 位数 / 周期。
+ *
+ * 纯内容组件，放在字段包面板（FieldPackPanel）的 totp 插槽里，随面板挂载 / 卸载。
+ * 与面板内普通字段一致：输入即时经 v-model 写回父表单，没有独立的「确定 / 取消」。
+ */
+import { computed, onBeforeUnmount, onMounted, ref } from "vue";
+import { useMessage } from "naive-ui";
+import { api } from "../api";
+import { decodeQrImage } from "../utils/qrDecode";
+
+const props = defineProps<{ modelValue: TotpConfig }>();
 const emit = defineEmits<{
-  (e: "update:show", v: boolean): void;
-  (e: "confirm", v: TotpConfig): void;
+  (e: "update:modelValue", v: TotpConfig): void;
   // otpauth 导入时服务方携带的账号名，由父组件决定是否回填表单账号
   (e: "suggest-user-id", v: string): void;
 }>();
 
 const message = useMessage();
 
-// 抽屉内本地副本：点「确定」才写回父表单，取消则丢弃
-const local = reactive<TotpConfig>({
-  secret: "",
-  algo: "",
-  digits: 6,
-  period: 30,
-});
-const otpauthUri = ref("");
+const configured = computed(() => !!props.modelValue.secret);
 
-const hasExisting = computed(() => !!props.initial?.secret);
-
-watch(
-  () => props.show,
-  (visible) => {
-    if (!visible) {
-      clearQrPreview();
-      qrDragOver.value = false;
-      return;
-    }
-    const init = props.initial;
-    local.secret = init?.secret || "";
-    local.algo = init?.algo || "";
-    local.digits = init?.digits || 6;
-    local.period = init?.period || 30;
-    otpauthUri.value = "";
-  }
-);
-
-function handleConfirm() {
-  emit("confirm", { ...local });
-  emit("update:show", false);
+function patch(p: Partial<TotpConfig>) {
+  emit("update:modelValue", { ...props.modelValue, ...p });
 }
 
 function handleClear() {
-  emit("confirm", { secret: "", algo: "", digits: 6, period: 30 });
-  emit("update:show", false);
+  emit("update:modelValue", { secret: "", algo: "", digits: 6, period: 30 });
   message.success("已清除两步验证配置");
 }
+
+// ===== otpauth 导入 =====
+const otpauthUri = ref("");
 
 async function importOtpauth() {
   if (!otpauthUri.value.trim()) {
@@ -72,10 +63,12 @@ async function importOtpauth() {
   }
   try {
     const p = await api.parseOtpauth(otpauthUri.value.trim());
-    local.secret = p.secret;
-    local.algo = p.algo;
-    local.digits = p.digits;
-    local.period = p.period;
+    emit("update:modelValue", {
+      secret: p.secret,
+      algo: p.algo,
+      digits: p.digits,
+      period: p.period,
+    });
     if (p.label || p.issuer) {
       emit("suggest-user-id", p.label || p.issuer);
     }
@@ -95,6 +88,9 @@ const qrPreviewUrl = ref("");
 const qrFileInput = ref<HTMLInputElement | null>(null);
 let qrPreviewObjectUrl = "";
 
+const mySeq = ++totpFormSeq;
+const isTop = () => totpFormStack[totpFormStack.length - 1] === mySeq;
+
 function setQrPreview(file: Blob) {
   clearQrPreview();
   qrPreviewObjectUrl = URL.createObjectURL(file);
@@ -110,7 +106,7 @@ function clearQrPreview() {
 }
 
 function onDocumentPaste(e: ClipboardEvent) {
-  if (!props.show || qrDecoding.value) return;
+  if (!isTop() || qrDecoding.value) return;
   const items = e.clipboardData?.items;
   if (!items) return;
   for (let i = 0; i < items.length; i++) {
@@ -128,7 +124,7 @@ function onDocumentPaste(e: ClipboardEvent) {
 }
 
 function onDocumentDragOver(e: DragEvent) {
-  if (!props.show) return;
+  if (!isTop()) return;
   if (e.dataTransfer && Array.from(e.dataTransfer.types).includes("Files")) {
     e.preventDefault();
     qrDragOver.value = true;
@@ -140,7 +136,7 @@ function onDocumentDragLeave() {
 }
 
 function onDocumentDrop(e: DragEvent) {
-  if (!props.show) return;
+  if (!isTop()) return;
   e.preventDefault();
   qrDragOver.value = false;
   if (qrDecoding.value) return;
@@ -189,7 +185,7 @@ function dispatchQrText(text: string) {
   // 少数服务的二维码里直接放 Base32 密钥文本
   const compact = t.replace(/[\s-]/g, "");
   if (compact.length >= 16 && /^[A-Za-z2-7]+=*$/.test(compact)) {
-    local.secret = t;
+    patch({ secret: t });
     message.success("二维码内为密钥文本，已填入（算法/位数/周期请按服务方说明核对）");
     return;
   }
@@ -198,12 +194,15 @@ function dispatchQrText(text: string) {
 }
 
 onMounted(() => {
+  totpFormStack.push(mySeq);
   document.addEventListener("paste", onDocumentPaste);
   document.addEventListener("dragover", onDocumentDragOver);
   document.addEventListener("dragleave", onDocumentDragLeave);
   document.addEventListener("drop", onDocumentDrop);
 });
 onBeforeUnmount(() => {
+  const i = totpFormStack.indexOf(mySeq);
+  if (i >= 0) totpFormStack.splice(i, 1);
   document.removeEventListener("paste", onDocumentPaste);
   document.removeEventListener("dragover", onDocumentDragOver);
   document.removeEventListener("dragleave", onDocumentDragLeave);
@@ -213,86 +212,97 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <n-drawer
-    :show="show"
-    :width="380"
-    placement="right"
-    :mask-closable="false"
-    @update:show="emit('update:show', $event)"
-  >
-    <n-drawer-content closable>
-      <template #header>
-        <div style="user-select: none" @mousedown="handleDragRegionMouseDown">两步验证 (TOTP)</div>
-      </template>
-      <n-form label-placement="left" label-width="72">
-        <n-form-item label="二维码">
-          <div
-            class="qr-dropzone"
-            :class="{ 'qr-dropzone--over': qrDragOver }"
-            title="点击选择二维码图片；也支持粘贴截图或拖入图片"
-            @click="qrFileInput?.click()"
-          >
-            <img v-if="qrPreviewUrl" class="qr-preview" :src="qrPreviewUrl" alt="二维码预览" />
-            <span class="qr-hint">
-              {{ qrDecoding ? "识别中…" : "粘贴 / 拖入 / 点击选择二维码图片" }}
-            </span>
-          </div>
-          <input
-            ref="qrFileInput"
-            type="file"
-            accept="image/*"
-            class="qr-file-input"
-            @change="onQrFileChange"
-          />
-        </n-form-item>
-        <n-form-item label="otpauth">
-          <n-input-group>
-            <n-input
-              v-model:value="otpauthUri"
-              placeholder="粘贴 otpauth://totp/... 一键导入"
-              style="flex: 1"
-            />
-            <n-button @click="importOtpauth">导入</n-button>
-          </n-input-group>
-        </n-form-item>
-        <n-form-item label="密钥">
-          <n-input v-model:value="local.secret" placeholder="Base32 字符串" />
-        </n-form-item>
-        <n-form-item label="算法">
-          <n-select
-            v-model:value="local.algo"
-            :options="[
-              { label: '默认 (SHA1)', value: '' },
-              { label: 'SHA1', value: 'SHA1' },
-              { label: 'SHA256', value: 'SHA256' },
-              { label: 'SHA512', value: 'SHA512' },
-              { label: 'SM3 (国密扩展，仅 zhmm 互通)', value: 'SM3' },
-            ]"
-          />
-        </n-form-item>
-        <n-form-item label="位数">
-          <n-input-number v-model:value="local.digits" :min="6" :max="10" style="width: 130px" />
-        </n-form-item>
-        <n-form-item label="周期(秒)">
-          <n-input-number v-model:value="local.period" :min="1" :max="300" style="width: 130px" />
-        </n-form-item>
-      </n-form>
-      <template #footer>
-        <div style="display: flex; align-items: center; justify-content: space-between; width: 100%">
-          <n-button v-if="hasExisting" size="small" quaternary type="error" @click="handleClear">
-            清除配置
-          </n-button>
-          <n-space>
-            <n-button @click="emit('update:show', false)">取消</n-button>
-            <n-button type="primary" @click="handleConfirm">确定</n-button>
-          </n-space>
-        </div>
-      </template>
-    </n-drawer-content>
-  </n-drawer>
+  <div class="totp-head">
+    <span>两步验证</span>
+    <n-tag v-if="configured" type="success" size="small" :bordered="false">
+      已配置
+    </n-tag>
+    <n-tag v-else size="small" :bordered="false">未启用</n-tag>
+    <n-button
+      v-if="configured"
+      size="tiny"
+      quaternary
+      type="error"
+      style="margin-left: auto"
+      @click="handleClear"
+    >
+      清除配置
+    </n-button>
+  </div>
+  <n-form-item label="二维码">
+    <div
+      class="qr-dropzone"
+      :class="{ 'qr-dropzone--over': qrDragOver }"
+      title="点击选择二维码图片；也支持粘贴截图或拖入图片"
+      @click="qrFileInput?.click()"
+    >
+      <img v-if="qrPreviewUrl" class="qr-preview" :src="qrPreviewUrl" alt="二维码预览" />
+      <span class="qr-hint">
+        {{ qrDecoding ? "识别中…" : "粘贴 / 拖入 / 点击选择二维码图片" }}
+      </span>
+    </div>
+    <input
+      ref="qrFileInput"
+      type="file"
+      accept="image/*"
+      class="qr-file-input"
+      @change="onQrFileChange"
+    />
+  </n-form-item>
+  <n-form-item label="otpauth">
+    <n-input-group>
+      <n-input
+        v-model:value="otpauthUri"
+        placeholder="粘贴 otpauth://totp/... 一键导入"
+        style="flex: 1"
+      />
+      <n-button @click="importOtpauth">导入</n-button>
+    </n-input-group>
+  </n-form-item>
+  <n-form-item label="密钥">
+    <n-input
+      :value="modelValue.secret"
+      placeholder="Base32 字符串"
+      @update:value="(v: string) => patch({ secret: v })"
+    />
+  </n-form-item>
+  <n-form-item label="算法">
+    <n-select
+      :value="modelValue.algo"
+      :options="ALGO_OPTIONS"
+      @update:value="(v: string) => patch({ algo: v })"
+    />
+  </n-form-item>
+  <n-form-item label="位数">
+    <n-input-number
+      :value="modelValue.digits"
+      :min="6"
+      :max="10"
+      style="width: 130px"
+      @update:value="(v: number | null) => v !== null && patch({ digits: v })"
+    />
+  </n-form-item>
+  <n-form-item label="周期(秒)">
+    <n-input-number
+      :value="modelValue.period"
+      :min="1"
+      :max="300"
+      style="width: 130px"
+      @update:value="(v: number | null) => v !== null && patch({ period: v })"
+    />
+  </n-form-item>
 </template>
 
 <style scoped>
+.totp-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 14px;
+  font-size: 13px;
+  color: var(--n-text-color-3, #909399);
+}
+
 .qr-dropzone {
   display: flex;
   align-items: center;
