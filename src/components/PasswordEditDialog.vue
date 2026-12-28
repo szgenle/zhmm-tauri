@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue";
+import { computed, reactive, ref, watch } from "vue";
 import { useMessage } from "naive-ui";
 import { DiceOutline, PricetagsOutline, SparklesOutline } from "@vicons/ionicons5";
 import {
@@ -16,7 +16,7 @@ import {
   pickRecommendation,
   type MatchResult,
 } from "../utils/templateMatcher";
-import { decodeQrImage } from "../utils/qrDecode";
+import TotpSetupDrawer from "./TotpSetupDrawer.vue";
 
 const props = defineProps<{
   show: boolean;
@@ -96,16 +96,31 @@ function dismissRecommendation() {
   dismissedRecommendIds.value.add(r.template.id);
 }
 
-// TOTP 区域展开控制
-const totpEnabled = ref(false);
-const otpauthUri = ref("");
+// TOTP 配置抽屉：从主表单拆出，避免表单过长把底部按钮挤出屏幕
+const showTotpDrawer = ref(false);
+const totpInitial = computed(() => ({
+  secret: form.totp_secret,
+  algo: form.totp_algo,
+  digits: form.totp_digits,
+  period: form.totp_period,
+}));
+const totpSummary = computed(() => {
+  if (!form.totp_secret) return "";
+  const algo = form.totp_algo || "SHA1";
+  return `${algo} · ${form.totp_digits} 位 · ${form.totp_period} 秒`;
+});
 
-// 二维码图片识别（jsQR）：粘贴 / 拖拽 / 选图三个入口共用
-const qrDecoding = ref(false);
-const qrDragOver = ref(false);
-const qrPreviewUrl = ref("");
-const qrFileInput = ref<HTMLInputElement | null>(null);
-let qrPreviewObjectUrl = "";
+function onTotpConfirm(v: { secret: string; algo: string; digits: number; period: number }) {
+  form.totp_secret = v.secret;
+  form.totp_algo = v.algo;
+  form.totp_digits = v.digits;
+  form.totp_period = v.period;
+}
+
+// otpauth 导入时服务方携带的账号名，仅在表单账号为空时回填
+function onSuggestUserId(v: string) {
+  if (!form.userID?.trim()) form.userID = v;
+}
 
 // 随机密码对话框
 const showRandomPwdDialog = ref(false);
@@ -173,8 +188,7 @@ watch(
   () => props.show,
   (visible) => {
     if (!visible) {
-      clearQrPreview();
-      qrDragOver.value = false;
+      showTotpDrawer.value = false;
       return;
     }
     const source = props.editEntry || props.prefillEntry || null;
@@ -195,7 +209,6 @@ watch(
       form.totp_period = e.totp_period || 30;
       form.template_id = e.template_id || "";
       form.custom_fields = { ...(e.custom_fields || {}) };
-      totpEnabled.value = !!e.totp_secret;
     } else {
       resetForm();
     }
@@ -205,17 +218,6 @@ watch(
     loadVaultKey();
   }
 );
-
-watch(totpEnabled, (v) => {
-  if (!v) {
-    form.totp_secret = "";
-    form.totp_algo = "";
-    form.totp_digits = 6;
-    form.totp_period = 30;
-    otpauthUri.value = "";
-    clearQrPreview();
-  }
-});
 
 // 网址自动建议标签（防抖 + 手动触发）
 const suggestingTags = ref(false);
@@ -287,8 +289,6 @@ function resetForm() {
   form.totp_period = 30;
   form.template_id = "";
   form.custom_fields = {};
-  otpauthUri.value = "";
-  totpEnabled.value = false;
 }
 
 async function handleSave() {
@@ -330,151 +330,6 @@ async function handleSave() {
   }
 }
 
-async function importOtpauth() {
-  if (!otpauthUri.value.trim()) {
-    message.error("请粘贴 otpauth:// URI");
-    return;
-  }
-  try {
-    const p = await api.parseOtpauth(otpauthUri.value.trim());
-    form.totp_secret = p.secret;
-    form.totp_algo = p.algo;
-    form.totp_digits = p.digits;
-    form.totp_period = p.period;
-    totpEnabled.value = true;
-    if (!form.userID && (p.label || p.issuer)) {
-      form.userID = p.label || p.issuer;
-    }
-    otpauthUri.value = "";
-    message.success("已导入 TOTP 配置");
-  } catch (e: any) {
-    message.error(`解析失败: ${e}`);
-  }
-}
-
-// ===== 二维码图片识别：图片 → jsQR 解码 → 按内容形态分发 =====
-
-function setQrPreview(file: Blob) {
-  clearQrPreview();
-  qrPreviewObjectUrl = URL.createObjectURL(file);
-  qrPreviewUrl.value = qrPreviewObjectUrl;
-}
-
-function clearQrPreview() {
-  if (qrPreviewObjectUrl) {
-    URL.revokeObjectURL(qrPreviewObjectUrl);
-    qrPreviewObjectUrl = "";
-  }
-  qrPreviewUrl.value = "";
-}
-
-/** 二维码识别仅在对话框打开且 TOTP 区展开时生效 */
-function qrActive(): boolean {
-  return props.show && totpEnabled.value;
-}
-
-function onDocumentPaste(e: ClipboardEvent) {
-  if (!qrActive() || qrDecoding.value) return;
-  const items = e.clipboardData?.items;
-  if (!items) return;
-  for (let i = 0; i < items.length; i++) {
-    const item = items[i];
-    if (item.kind === "file" && item.type.startsWith("image/")) {
-      const file = item.getAsFile();
-      // 粘贴的是图片（如截图）才拦截；纯文本粘贴走默认路径
-      if (file) {
-        e.preventDefault();
-        void handleQrImage(file);
-      }
-      return;
-    }
-  }
-}
-
-function onDocumentDragOver(e: DragEvent) {
-  if (!qrActive()) return;
-  if (e.dataTransfer && Array.from(e.dataTransfer.types).includes("Files")) {
-    e.preventDefault();
-    qrDragOver.value = true;
-  }
-}
-
-function onDocumentDragLeave() {
-  qrDragOver.value = false;
-}
-
-function onDocumentDrop(e: DragEvent) {
-  if (!qrActive()) return;
-  e.preventDefault();
-  qrDragOver.value = false;
-  if (qrDecoding.value) return;
-  const file = Array.from(e.dataTransfer?.files ?? []).find((f) =>
-    f.type.startsWith("image/")
-  );
-  if (file) void handleQrImage(file);
-}
-
-function onQrFileChange(e: Event) {
-  const input = e.target as HTMLInputElement;
-  const file = input.files?.[0];
-  if (file) void handleQrImage(file);
-  // 清空以允许重复选择同一文件
-  input.value = "";
-}
-
-async function handleQrImage(file: Blob) {
-  if (qrDecoding.value) return;
-  qrDecoding.value = true;
-  try {
-    setQrPreview(file);
-    dispatchQrText(await decodeQrImage(file));
-  } catch (e: any) {
-    message.error(e?.message || "二维码识别失败");
-  } finally {
-    qrDecoding.value = false;
-  }
-}
-
-/** 按二维码内容形态分发：otpauth 走一键导入；纯 Base32 密钥直接填入；Steam 私有格式明确提示 */
-function dispatchQrText(text: string) {
-  const t = text.trim();
-  const lower = t.toLowerCase();
-  if (lower.startsWith("otpauth://")) {
-    otpauthUri.value = t;
-    void importOtpauth();
-    return;
-  }
-  if (lower.startsWith("steam://")) {
-    message.error(
-      "识别到 Steam 令牌：Steam 使用私有算法（5 位字母数字码），非标准 TOTP，暂不支持导入"
-    );
-    return;
-  }
-  // 少数服务的二维码里直接放 Base32 密钥文本
-  const compact = t.replace(/[\s-]/g, "");
-  if (compact.length >= 16 && /^[A-Za-z2-7]+=*$/.test(compact)) {
-    form.totp_secret = t;
-    message.success("二维码内为密钥文本，已填入（算法/位数/周期请按服务方说明核对）");
-    return;
-  }
-  const head = t.length > 60 ? `${t.slice(0, 60)}…` : t;
-  message.error(`二维码内容不是 TOTP 配置：${head}`);
-}
-
-onMounted(() => {
-  document.addEventListener("paste", onDocumentPaste);
-  document.addEventListener("dragover", onDocumentDragOver);
-  document.addEventListener("dragleave", onDocumentDragLeave);
-  document.addEventListener("drop", onDocumentDrop);
-});
-onBeforeUnmount(() => {
-  document.removeEventListener("paste", onDocumentPaste);
-  document.removeEventListener("dragover", onDocumentDragOver);
-  document.removeEventListener("dragleave", onDocumentDragLeave);
-  document.removeEventListener("drop", onDocumentDrop);
-  clearQrPreview();
-});
-
 async function loadRoles() {
   try {
     const roles = await api.listRoles();
@@ -511,7 +366,8 @@ function onTagPickerUpdate(next: string[]) {
     :show="show"
     preset="card"
     :title="editEntry ? '编辑账号' : '添加账号'"
-    style="width: 560px"
+    style="width: 560px; max-height: 88vh; display: flex; flex-direction: column"
+    content-style="flex: 1 1 auto; min-height: 0; overflow-y: auto"
     @update:show="emit('update:show', $event)"
   >
     <n-form label-placement="left" label-width="72">
@@ -646,64 +502,26 @@ function onTagPickerUpdate(next: string[]) {
           />
         </n-form-item>
       </template>
-      <n-divider style="margin: 12px 0 8px">
-        <n-checkbox v-model:checked="totpEnabled">两步验证 (TOTP)</n-checkbox>
-      </n-divider>
-      <template v-if="totpEnabled">
-        <n-form-item label="otpauth">
-          <n-input-group>
-            <n-input
-              v-model:value="otpauthUri"
-              placeholder="粘贴 otpauth://totp/... 一键导入"
-            />
-            <n-button @click="importOtpauth">导入</n-button>
-          </n-input-group>
-        </n-form-item>
-        <n-form-item label="二维码" :show-feedback="false">
-          <div
-            class="qr-dropzone"
-            :class="{ 'qr-dropzone--over': qrDragOver }"
-            title="点击选择二维码图片；也支持粘贴截图或拖入图片"
-            @click="qrFileInput?.click()"
+      <n-divider style="margin: 12px 0 8px">两步验证 (TOTP)</n-divider>
+      <n-form-item label="状态" :show-feedback="false">
+        <div style="display: flex; align-items: center; gap: 10px; width: 100%">
+          <n-tag v-if="form.totp_secret" type="success" size="small" :bordered="false">
+            已配置
+          </n-tag>
+          <n-tag v-else size="small" :bordered="false">未启用</n-tag>
+          <span v-if="form.totp_secret" style="font-size: 12px; color: var(--n-text-color-3)">
+            {{ totpSummary }}
+          </span>
+          <n-button
+            size="small"
+            secondary
+            style="margin-left: auto"
+            @click="showTotpDrawer = true"
           >
-            <img v-if="qrPreviewUrl" class="qr-preview" :src="qrPreviewUrl" alt="二维码预览" />
-            <span class="qr-hint">
-              {{ qrDecoding ? "识别中…" : "粘贴 / 拖入 / 点击选择二维码图片" }}
-            </span>
-          </div>
-          <input
-            ref="qrFileInput"
-            type="file"
-            accept="image/*"
-            class="qr-file-input"
-            @change="onQrFileChange"
-          />
-        </n-form-item>
-        <n-form-item label="密钥">
-          <n-input
-            v-model:value="form.totp_secret"
-            placeholder="Base32 字符串，留空表示不启用 2FA"
-          />
-        </n-form-item>
-        <n-form-item label="算法">
-          <n-select
-            v-model:value="form.totp_algo"
-            :options="[
-              { label: '默认 (SHA1)', value: '' },
-              { label: 'SHA1', value: 'SHA1' },
-              { label: 'SHA256', value: 'SHA256' },
-              { label: 'SHA512', value: 'SHA512' },
-              { label: 'SM3 (国密扩展，仅 zhmm 互通)', value: 'SM3' },
-            ]"
-          />
-        </n-form-item>
-        <n-form-item label="位数">
-          <n-input-number v-model:value="form.totp_digits" :min="6" :max="10" />
-        </n-form-item>
-        <n-form-item label="周期(秒)">
-          <n-input-number v-model:value="form.totp_period" :min="1" :max="300" />
-        </n-form-item>
-      </template>
+            {{ form.totp_secret ? "修改" : "设置" }}
+          </n-button>
+        </div>
+      </n-form-item>
     </n-form>
     <template #footer>
       <n-space justify="end">
@@ -739,47 +557,12 @@ function onTagPickerUpdate(next: string[]) {
     :vault-key="vaultKey"
     @update:selected-tags="onTagPickerUpdate"
   />
+
+  <!-- TOTP 配置抽屉 -->
+  <TotpSetupDrawer
+    v-model:show="showTotpDrawer"
+    :initial="totpInitial"
+    @confirm="onTotpConfirm"
+    @suggest-user-id="onSuggestUserId"
+  />
 </template>
-
-<style scoped>
-.qr-dropzone {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  width: 100%;
-  min-height: 44px;
-  padding: 6px 12px;
-  border: 1px dashed var(--app-border-color);
-  border-radius: 6px;
-  cursor: pointer;
-  transition: border-color 0.2s, background-color 0.2s;
-}
-
-.qr-dropzone:hover,
-.qr-dropzone--over {
-  border-color: rgba(64, 152, 252, 0.6);
-  border-style: solid;
-}
-
-.qr-dropzone--over {
-  background-color: rgba(64, 152, 252, 0.08);
-}
-
-.qr-preview {
-  height: 32px;
-  width: 32px;
-  border: 1px solid var(--app-border-color);
-  border-radius: 4px;
-  object-fit: contain;
-}
-
-.qr-hint {
-  font-size: 13px;
-  color: var(--n-text-color-3, #909399);
-  user-select: none;
-}
-
-.qr-file-input {
-  display: none;
-}
-</style>
