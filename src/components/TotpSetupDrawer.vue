@@ -219,7 +219,7 @@ onBeforeUnmount(() => {
     @update:show="emit('update:show', $event)"
   >
     <n-drawer-content title="两步验证 (TOTP)" closable>
-      <n-form label-placement="left" label-width="72" :show-feedback="false">
+      <n-form label-placement="left" label-width="72">
         <n-form-item label="二维码">
           <div
             class="qr-dropzone"
