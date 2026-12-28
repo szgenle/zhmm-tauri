@@ -57,6 +57,9 @@ const form = reactive<{
   match_rules: [],
 });
 
+/** 编辑前的字段快照：保存时 diff 出本次移除的字段，提示其对条目显示的影响 */
+let originalFields: TemplateField[] = [];
+
 const matchRuleKindOptions: { label: string; value: TemplateMatchRule["kind"] }[] = [
   { label: "网址包含", value: "url_contains" },
   { label: "关键词", value: "keyword" },
@@ -80,6 +83,7 @@ function resetForm() {
   form.icon = "";
   form.fields = [];
   form.match_rules = [];
+  originalFields = [];
 }
 
 function openCreate() {
@@ -101,6 +105,7 @@ function openEdit(t: AccountTemplate) {
     placeholder: f.placeholder || "",
   }));
   form.match_rules = (t.match_rules || []).map((r) => ({ ...r }));
+  originalFields = t.fields.map((f) => ({ ...f }));
   showEditor.value = true;
 }
 
@@ -115,6 +120,7 @@ function addField() {
 }
 
 function removeField(idx: number) {
+  // 不在此处确认：编辑未保存前可随意反悔，保存时统一检测被移除的字段再提示
   form.fields.splice(idx, 1);
 }
 
@@ -161,6 +167,28 @@ async function handleSave() {
     message.error(err);
     return;
   }
+  // 编辑模式：检测本次保存将移除的字段（含 key 改名导致的旧 key 失配），
+  // 已填写这些字段的条目将不再显示它们（数据保留在条目里），确认后才保存
+  if (editorMode.value === "edit" && originalFields.length) {
+    const currentKeys = new Set(form.fields.map((f) => (f.key || "").trim()));
+    const removed = originalFields.filter((f) => !currentKeys.has(f.key));
+    if (removed.length) {
+      dialog.warning({
+        title: "确认移除字段",
+        content: `本次保存将移除字段：${removed
+          .map((f) => f.label)
+          .join("、")}。已填写这些字段的账号条目将不再显示它们（数据仍保留在条目里，重建同 key 字段可恢复显示）。`,
+        positiveText: "移除并保存",
+        negativeText: "返回检查",
+        onPositiveClick: () => doSave(),
+      });
+      return;
+    }
+  }
+  await doSave();
+}
+
+async function doSave() {
   saving.value = true;
   try {
     const payload: AccountTemplate = {

@@ -397,23 +397,13 @@ async function handleSave() {
   }
   editing.value = true;
   try {
-    // 只传当前模板与已装配模组声明过的 custom_fields key（避免切换后还带孤儿字段）；
-    // 两者都未声明时不过滤，兼容无模板条目的历史扩展数据
-    const declared = new Set<string>();
-    for (const f of currentTemplate.value?.fields || []) {
-      if (f.field_type !== "totp") declared.add(f.key);
-    }
-    for (const m of assembledModules.value) {
-      for (const f of m.fields) {
-        if (f.field_type !== "totp") declared.add(f.key);
-      }
-    }
-    const allowedKeys = declared.size > 0 ? declared : null;
+    // 保留所有已填的 custom_fields（含当前模板/模组未声明的孤儿 key）：
+    // 模板删字段/切换模板后，旧数据转为「不渲染但保留」，重建同 key 字段即可恢复显示；
+    // 数据清除只走显式途径——字段清空（空值不传）或移除模组确认
     const trimmedCustom: Record<string, string> = {};
     for (const [k, v] of Object.entries(form.custom_fields || {})) {
       const val = (v ?? "").toString();
       if (!val) continue;
-      if (allowedKeys && !allowedKeys.has(k)) continue;
       trimmedCustom[k] = val;
     }
     const payload: PasswordInput = {
