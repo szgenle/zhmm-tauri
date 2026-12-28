@@ -65,18 +65,4 @@ export const BUILTIN_MODULES: FieldModule[] = [
       },
     ],
   },
-  {
-    id: "pin_code",
-    name: "PIN 码",
-    icon: "🔢",
-    description: "支付 / 设备 / SIM 卡的独立数字口令",
-    fields: [
-      {
-        key: "pin_code",
-        label: "PIN 码",
-        field_type: "secret",
-        placeholder: "通常 4~8 位数字",
-      },
-    ],
-  },
 ];

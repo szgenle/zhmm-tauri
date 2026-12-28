@@ -192,6 +192,33 @@ pub fn default_templates() -> Vec<AccountTemplate> {
             utime: now,
         },
         AccountTemplate {
+            id: "sim_card".into(),
+            name: "SIM 卡".into(),
+            icon: "📱".into(),
+            fields: vec![
+                TemplateField {
+                    key: "pin".into(),
+                    label: "PIN 码".into(),
+                    field_type: TemplateFieldType::Secret,
+                    required: false,
+                    placeholder: "通常 4 位；连续输错 3 次锁卡".into(),
+                },
+                TemplateField {
+                    key: "puk".into(),
+                    label: "PUK 码".into(),
+                    field_type: TemplateFieldType::Secret,
+                    required: false,
+                    placeholder: "通常 8 位；解锁被锁的 PIN，输错 10 次卡作废".into(),
+                },
+            ],
+            match_rules: vec![
+                TemplateMatchRule::Keyword("SIM".into()),
+                TemplateMatchRule::Keyword("手机卡".into()),
+                TemplateMatchRule::Keyword("电话卡".into()),
+            ],
+            utime: now,
+        },
+        AccountTemplate {
             id: "game".into(),
             name: "游戏".into(),
             icon: "🎮".into(),
