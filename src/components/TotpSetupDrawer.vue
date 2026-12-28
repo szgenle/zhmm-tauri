@@ -3,6 +3,7 @@ import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue"
 import { useMessage } from "naive-ui";
 import { api } from "../api";
 import { decodeQrImage } from "../utils/qrDecode";
+import { handleDragRegionMouseDown } from "../utils/windowDrag";
 
 interface TotpConfig {
   secret: string;
@@ -216,9 +217,13 @@ onBeforeUnmount(() => {
     :show="show"
     :width="380"
     placement="right"
+    :mask-closable="false"
     @update:show="emit('update:show', $event)"
   >
-    <n-drawer-content title="两步验证 (TOTP)" closable>
+    <n-drawer-content closable>
+      <template #header>
+        <div style="user-select: none" @mousedown="handleDragRegionMouseDown">两步验证 (TOTP)</div>
+      </template>
       <n-form label-placement="left" label-width="72">
         <n-form-item label="二维码">
           <div

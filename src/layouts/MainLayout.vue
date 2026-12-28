@@ -2,9 +2,9 @@
 import { computed, onMounted, onUnmounted, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { LockClosedOutline } from "@vicons/ionicons5";
-import { getCurrentWindow } from "@tauri-apps/api/window";
 import { api } from "../api";
 import { settings } from "../settings";
+import { handleDragRegionMouseDown } from "../utils/windowDrag";
 
 const route = useRoute();
 const router = useRouter();
@@ -18,22 +18,6 @@ watch(() => route.name, () => {
 
 // 平台检测：macOS 下需要给红绿灯按钮让位
 const isMacOS = ref(/Mac/i.test(navigator.platform || navigator.userAgent || ""));
-
-// 手动触发窗口拖动：左键按下时调用，双击时最大化（macOS 标准行为）
-async function onDragMouseDown(e: MouseEvent) {
-  if (e.buttons !== 1) return;
-  e.preventDefault();
-  try {
-    const win = getCurrentWindow();
-    if (e.detail === 2) {
-      await win.toggleMaximize();
-    } else {
-      await win.startDragging();
-    }
-  } catch {
-    // 忽略：非 Tauri 环境或权限不足
-  }
-}
 
 const tabValue = computed<string>({
   get: () => (route.name as string) ?? "passwords",
@@ -100,7 +84,7 @@ onUnmounted(() => {
 
 <template>
   <div class="app-shell">
-    <header class="title-bar" @mousedown="onDragMouseDown">
+    <header class="title-bar" @mousedown="handleDragRegionMouseDown">
       <div v-if="isMacOS" class="macos-spacer"></div>
       <span class="brand">账号小本本</span>
       <div class="title-drag-fill"></div>

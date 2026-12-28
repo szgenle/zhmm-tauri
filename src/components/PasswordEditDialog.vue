@@ -17,6 +17,7 @@ import {
   type MatchResult,
 } from "../utils/templateMatcher";
 import TotpSetupDrawer from "./TotpSetupDrawer.vue";
+import { handleDragRegionMouseDown } from "../utils/windowDrag";
 
 const props = defineProps<{
   show: boolean;
@@ -365,11 +366,16 @@ function onTagPickerUpdate(next: string[]) {
   <n-modal
     :show="show"
     preset="card"
-    :title="editEntry ? '编辑账号' : '添加账号'"
+    :mask-closable="false"
     style="width: 560px; max-height: 88vh; display: flex; flex-direction: column"
     content-style="flex: 1 1 auto; min-height: 0; overflow-y: auto"
     @update:show="emit('update:show', $event)"
   >
+    <template #header>
+      <div style="user-select: none" @mousedown="handleDragRegionMouseDown">
+        {{ editEntry ? '编辑账号' : '添加账号' }}
+      </div>
+    </template>
     <n-form label-placement="left" label-width="72">
       <n-form-item label="分类">
         <n-input-group>
