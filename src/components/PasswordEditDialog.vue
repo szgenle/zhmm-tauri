@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, reactive, ref, watch } from "vue";
+import { computed, nextTick, onBeforeUnmount, reactive, ref, watch } from "vue";
 import { useDialog, useMessage } from "naive-ui";
 import { DiceOutline, PricetagsOutline, SparklesOutline } from "@vicons/ionicons5";
 import {
@@ -13,8 +13,8 @@ import PasswordStrengthBar from "./PasswordStrengthBar.vue";
 import RandomPasswordDialog from "./RandomPasswordDialog.vue";
 import AddRoleDialog from "./AddRoleDialog.vue";
 import TagPickerDialog from "./TagPickerDialog.vue";
-import TemplateFieldInput from "./TemplateFieldInput.vue";
 import AssemblyPickerDialog from "./AssemblyPickerDialog.vue";
+import FieldPackPanel from "./FieldPackPanel.vue";
 import {
   pickRecommendation,
   type MatchResult,
@@ -95,6 +95,7 @@ function applyRecommendation() {
   const r = recommendation.value;
   if (!r) return;
   form.template_id = r.template.id;
+  openPack("tpl");
 }
 function dismissRecommendation() {
   const r = recommendation.value;
@@ -126,9 +127,30 @@ function moduleHasData(mod: FieldModule): boolean {
   );
 }
 
-/** 从条目数据反推装配状态（有数据的模组视为已装配） */
+/**
+ * 从条目数据反推模组装配状态：有数据的模组视为已装配。
+ * 模板已声明的 key（含 totp）优先归属模板，不重复反推成模组——
+ * 否则给带 TOTP 字段的模板配了验证器，装配行会多出一个重复的 TOTP 胶囊。
+ */
 function detectAssembledModules(): Set<string> {
-  return new Set(BUILTIN_MODULES.filter((m) => moduleHasData(m)).map((m) => m.id));
+  const tplFields = currentTemplate.value?.fields || [];
+  const tplKeys = new Set(
+    tplFields.filter((f) => f.field_type !== "totp").map((f) => f.key),
+  );
+  const tplHasTotp = tplFields.some((f) => f.field_type === "totp");
+  return new Set(
+    BUILTIN_MODULES.filter((m) => {
+      const own = m.fields.filter((f) =>
+        f.field_type === "totp" ? !tplHasTotp : !tplKeys.has(f.key),
+      );
+      if (!own.length) return false;
+      return own.some((f) =>
+        f.field_type === "totp"
+          ? !!form.totp_secret
+          : !!form.custom_fields[f.key],
+      );
+    }).map((m) => m.id),
+  );
 }
 
 const assembledModules = computed<FieldModule[]>(() =>
@@ -139,29 +161,6 @@ const assembledModuleIdList = computed(() =>
 );
 const filledModuleIds = computed(() =>
   assembledModules.value.filter((m) => moduleHasData(m)).map((m) => m.id)
-);
-
-/** 模板字段中的普通字段（totp 类型由 TOTP 配置区统一渲染） */
-const tplPlainFields = computed<TemplateField[]>(() =>
-  (currentTemplate.value?.fields || []).filter((f) => f.field_type !== "totp")
-);
-
-/** 模组中需要独立渲染的字段：剔除 totp（由 TOTP 配置区承载）与被当前模板覆盖的 key（模板优先） */
-function modulePlainFields(mod: FieldModule): TemplateField[] {
-  const tplKeys = new Set((currentTemplate.value?.fields || []).map((f) => f.key));
-  return mod.fields.filter((f) => f.field_type !== "totp" && !tplKeys.has(f.key));
-}
-
-/** 需要独立小节的模组（字段全被模板覆盖或纯 totp 模组时不渲染小节） */
-const sectionModules = computed<FieldModule[]>(() =>
-  assembledModules.value.filter((m) => modulePlainFields(m).length > 0)
-);
-
-/** TOTP 配置区激活：当前模板含 totp 字段，或装配了含 totp 字段的模组 */
-const totpActive = computed(
-  () =>
-    (currentTemplate.value?.fields || []).some((f) => f.field_type === "totp") ||
-    assembledModules.value.some((m) => m.fields.some((f) => f.field_type === "totp"))
 );
 
 /** 清除字段组的普通字段数据；totp 由装配结果统一裁决（见 onAssemblyConfirm） */
@@ -216,7 +215,9 @@ function onAssemblyConfirm(next: {
     for (const m of removedMods) clearPlainFields(m.fields);
     if (!totpStillNeeded) resetTotp();
     form.template_id = next.templateId;
+    const prevModIds = assembledModuleIds.value;
     assembledModuleIds.value = nextModSet;
+    syncPanelsAfterAssembly(prevModIds, nextModSet, tplChanged && !!next.templateId);
   };
 
   if (wipe.length === 0) {
@@ -245,6 +246,196 @@ function removeTemplate() {
     moduleIds: assembledModuleIdList.value,
   });
 }
+
+// ===== 字段包浮动面板 =====
+// 已装配项的字段不在主表单展开：点装配行的胶囊，在编辑窗口旁弹出紧凑面板。
+// 位置统一在此计算——先右后左、先上后下；右边放不下一列时先把编辑窗口左移让位，
+// 仍不够（窗口过窄）则落到编辑窗口下方 / 上方，最后才叠在编辑窗口上。
+const EDIT_W = 560; // 面板与编辑窗口同宽
+const VIEW_MARGIN = 16;
+const PANEL_GAP = 16;
+
+interface OpenPanel {
+  /** 'tpl' 或 'mod:<id>'，与装配项一一对应 */
+  key: string;
+  x: number;
+  y: number;
+  /** 实测高度；0 = 尚未测得，不参与布局 */
+  h: number;
+  placed: boolean;
+}
+const openPanels = ref<OpenPanel[]>([]);
+/** 编辑窗口相对居中位置的左移量（≤ 0）；无面板时归零 */
+const editShiftX = ref(0);
+
+const editCardStyle = computed(() => ({
+  width: `${EDIT_W}px`,
+  maxHeight: "88vh",
+  display: "flex",
+  flexDirection: "column",
+  // .n-modal 自带 position: relative，left 即相对居中位置的偏移
+  left: `${editShiftX.value}px`,
+  transition: "left .25s ease",
+}));
+
+/** 胶囊 / 面板对应的装配项定义（模板或模组），实时取，模板切换时同一面板内容随之变化 */
+function panelSource(key: string) {
+  return key === "tpl"
+    ? currentTemplate.value
+    : BUILTIN_MODULES.find((m) => `mod:${m.id}` === key) || null;
+}
+
+/** 面板要渲染的普通字段（totp 另走 TOTP 抽屉） */
+function panelFields(key: string): TemplateField[] {
+  return (panelSource(key)?.fields || []).filter((f) => f.field_type !== "totp");
+}
+
+/** 胶囊上的填充进度：普通字段 n/m；纯 totp 项显示配置状态 */
+function chipProgress(key: string): string {
+  const fields = panelFields(key);
+  if (!fields.length) return form.totp_secret ? "已配置" : "未配置";
+  const filled = fields.filter((f) => !!form.custom_fields[f.key]).length;
+  return `${filled}/${fields.length}`;
+}
+
+// 编辑窗口高度随内容变化（推荐条出现、标签增减），面板顶对齐它，需持续观察
+const editCardEl = ref<HTMLElement | null>(null);
+let editRO: ResizeObserver | null = null;
+function startEditObserver() {
+  stopEditObserver();
+  nextTick(() => {
+    editCardEl.value = document.querySelector<HTMLElement>(".pwd-edit-card");
+    if (!editCardEl.value) return;
+    editRO = new ResizeObserver(() => {
+      if (openPanels.value.length) layoutPanels();
+    });
+    editRO.observe(editCardEl.value);
+  });
+}
+function stopEditObserver() {
+  editRO?.disconnect();
+  editRO = null;
+  editCardEl.value = null;
+}
+
+/** 编辑窗口几何：水平居中 + 左移量，垂直居中；高度实测 */
+function editRect() {
+  const vw = window.innerWidth;
+  const vh = window.innerHeight;
+  const h = editCardEl.value?.offsetHeight || 0;
+  const left = Math.round((vw - EDIT_W) / 2) + editShiftX.value;
+  const top = Math.round((vh - h) / 2);
+  return { left, top, right: left + EDIT_W, bottom: top + h };
+}
+
+/** 右侧放不下一列时把编辑窗口左移让位；贴到左边仍不够则由面板降级落位 */
+function ensureShift() {
+  const vw = window.innerWidth;
+  const centered = Math.round((vw - EDIT_W) / 2);
+  const target = vw - EDIT_W - PANEL_GAP - EDIT_W - VIEW_MARGIN;
+  editShiftX.value =
+    centered > target
+      ? Math.max(VIEW_MARGIN - centered, target - centered)
+      : 0;
+}
+
+/** 按打开顺序为全部面板找位：右列 → 左列 → 编辑窗口下方 → 上方 → 叠在编辑窗口上 */
+function layoutPanels() {
+  const vw = window.innerWidth;
+  const vh = window.innerHeight;
+  const e = editRect();
+  const rightX = e.right + PANEL_GAP;
+  const leftX = e.left - PANEL_GAP - EDIT_W;
+  const rightOk = rightX + EDIT_W + VIEW_MARGIN <= vw;
+  const leftOk = leftX >= VIEW_MARGIN;
+  let ry = e.top;
+  let ly = e.top;
+  let cascade = 0;
+  for (const p of openPanels.value) {
+    if (p.h === 0) continue; // 尚未测高，等 resize 后再排
+    if (rightOk && ry + p.h + VIEW_MARGIN <= vh) {
+      Object.assign(p, { x: rightX, y: ry, placed: true });
+      ry += p.h + PANEL_GAP;
+    } else if (leftOk && ly + p.h + VIEW_MARGIN <= vh) {
+      Object.assign(p, { x: leftX, y: ly, placed: true });
+      ly += p.h + PANEL_GAP;
+    } else if (e.bottom + PANEL_GAP + p.h + VIEW_MARGIN <= vh) {
+      Object.assign(p, {
+        x: e.left,
+        y: e.bottom + PANEL_GAP,
+        placed: true,
+      });
+    } else if (e.top - PANEL_GAP - p.h >= VIEW_MARGIN) {
+      Object.assign(p, {
+        x: e.left,
+        y: e.top - PANEL_GAP - p.h,
+        placed: true,
+      });
+    } else {
+      cascade += 1;
+      Object.assign(p, {
+        x: e.left + 24 * cascade,
+        y: e.top + 24 * cascade,
+        placed: true,
+      });
+    }
+  }
+}
+
+function openPack(key: string) {
+  if (openPanels.value.some((p) => p.key === key)) return;
+  const src = panelSource(key);
+  if (!src) return;
+  // 没有普通字段的项（纯 totp 模板 / 模组）不开面板，直接进 TOTP 专用抽屉
+  if (panelFields(key).length === 0) {
+    if (src.fields.some((f) => f.field_type === "totp")) {
+      showTotpDrawer.value = true;
+    }
+    return;
+  }
+  if (!openPanels.value.length) ensureShift();
+  openPanels.value.push({ key, x: 0, y: 0, h: 0, placed: false });
+}
+
+function closePack(key: string) {
+  openPanels.value = openPanels.value.filter((p) => p.key !== key);
+  if (!openPanels.value.length) editShiftX.value = 0;
+  else layoutPanels();
+}
+
+function onPanelResize(key: string, h: number) {
+  const p = openPanels.value.find((x) => x.key === key);
+  if (!p || p.h === h) return;
+  p.h = h;
+  layoutPanels();
+}
+
+/** 装配结果落地后面板跟随：失效的关掉、新装配的自动弹出 */
+function syncPanelsAfterAssembly(
+  prevModIds: Set<string>,
+  nextModIds: Set<string>,
+  tplAdded: boolean,
+) {
+  openPanels.value = openPanels.value.filter((p) =>
+    p.key === "tpl" ? !!form.template_id : nextModIds.has(p.key.slice(4)),
+  );
+  if (!openPanels.value.length) editShiftX.value = 0;
+  if (tplAdded) openPack("tpl");
+  for (const id of nextModIds) {
+    if (!prevModIds.has(id)) openPack(`mod:${id}`);
+  }
+}
+
+function onViewportResize() {
+  if (!openPanels.value.length) return;
+  ensureShift();
+  layoutPanels();
+}
+window.addEventListener("resize", onViewportResize);
+onBeforeUnmount(() => {
+  window.removeEventListener("resize", onViewportResize);
+  stopEditObserver();
+});
 
 // TOTP 配置抽屉：从主表单拆出，避免表单过长把底部按钮挤出屏幕
 const showTotpDrawer = ref(false);
@@ -340,6 +531,9 @@ watch(
     if (!visible) {
       showTotpDrawer.value = false;
       showAssemblyPicker.value = false;
+      openPanels.value = [];
+      editShiftX.value = 0;
+      stopEditObserver();
       return;
     }
     const source = props.editEntry || props.prefillEntry || null;
@@ -365,6 +559,7 @@ watch(
     }
     assembledModuleIds.value = detectAssembledModules();
     dismissedRecommendIds.value = new Set();
+    startEditObserver();
     loadRoles();
     loadTemplates();
     loadVaultKey();
@@ -516,7 +711,8 @@ function onTagPickerUpdate(next: string[]) {
     :show="show"
     preset="card"
     :mask-closable="false"
-    style="width: 560px; max-height: 88vh; display: flex; flex-direction: column"
+    class="pwd-edit-card"
+    :style="editCardStyle"
     content-style="flex: 1 1 auto; min-height: 0; overflow-y: auto"
     @update:show="emit('update:show', $event)"
   >
@@ -544,23 +740,31 @@ function onTagPickerUpdate(next: string[]) {
         <div style="display: flex; align-items: center; flex-wrap: wrap; gap: 6px; width: 100%">
           <n-tag
             v-if="currentTemplate"
+            class="pack-chip"
             size="small"
             type="info"
             :bordered="false"
             closable
+            title="点击编辑字段"
+            @click="openPack('tpl')"
             @close="removeTemplate"
           >
             {{ currentTemplate.icon }} {{ currentTemplate.name }}
+            <span class="pack-progress">{{ chipProgress("tpl") }}</span>
           </n-tag>
           <n-tag
             v-for="mod in assembledModules"
             :key="mod.id"
+            class="pack-chip"
             size="small"
             :bordered="false"
             closable
+            title="点击编辑字段"
+            @click="openPack(`mod:${mod.id}`)"
             @close="removeModule(mod)"
           >
             {{ mod.icon }} {{ mod.name }}
+            <span class="pack-progress">{{ chipProgress(`mod:${mod.id}`) }}</span>
           </n-tag>
           <n-button size="small" secondary @click="showAssemblyPicker = true">
             + 装配
@@ -643,61 +847,6 @@ function onTagPickerUpdate(next: string[]) {
       <n-form-item label="备注">
         <n-input v-model:value="form.desc" type="textarea" :rows="3" />
       </n-form-item>
-      <!-- 动态模板字段（v2.0+）；totp 类型由下方 TOTP 配置区统一渲染 -->
-      <template v-if="tplPlainFields.length > 0">
-        <n-divider style="margin: 12px 0 8px">
-          {{ currentTemplate!.icon }} {{ currentTemplate!.name }} 业务字段
-        </n-divider>
-        <n-form-item
-          v-for="f in tplPlainFields"
-          :key="f.key"
-          :label="f.label"
-        >
-          <TemplateFieldInput
-            :field="f"
-            :value="form.custom_fields[f.key] || ''"
-            @update:value="(v: string) => (form.custom_fields[f.key] = v)"
-          />
-        </n-form-item>
-      </template>
-      <!-- 已装配的数据模组小节（totp 模组由下方 TOTP 配置区承载） -->
-      <template v-for="mod in sectionModules" :key="mod.id">
-        <n-divider style="margin: 12px 0 8px">{{ mod.icon }} {{ mod.name }}</n-divider>
-        <n-form-item
-          v-for="f in modulePlainFields(mod)"
-          :key="f.key"
-          :label="f.label"
-        >
-          <TemplateFieldInput
-            :field="f"
-            :value="form.custom_fields[f.key] || ''"
-            @update:value="(v: string) => (form.custom_fields[f.key] = v)"
-          />
-        </n-form-item>
-      </template>
-      <!-- TOTP 配置区：模板含 totp 字段或装配了 TOTP 模组时显示 -->
-      <template v-if="totpActive">
-      <n-divider style="margin: 12px 0 8px">🔑 两步验证 (TOTP)</n-divider>
-      <n-form-item label="状态" :show-feedback="false">
-        <div style="display: flex; align-items: center; gap: 10px; width: 100%">
-          <n-tag v-if="form.totp_secret" type="success" size="small" :bordered="false">
-            已配置
-          </n-tag>
-          <n-tag v-else size="small" :bordered="false">未启用</n-tag>
-          <span v-if="form.totp_secret" style="font-size: 12px; color: var(--n-text-color-3)">
-            {{ totpSummary }}
-          </span>
-          <n-button
-            size="small"
-            secondary
-            style="margin-left: auto"
-            @click="showTotpDrawer = true"
-          >
-            {{ form.totp_secret ? "修改" : "设置" }}
-          </n-button>
-        </div>
-      </n-form-item>
-      </template>
     </n-form>
     <template #footer>
       <n-space justify="end">
@@ -755,4 +904,39 @@ function onTagPickerUpdate(next: string[]) {
     :filled-modules="filledModuleIds"
     @confirm="onAssemblyConfirm"
   />
+
+  <!-- 字段包浮动面板：已装配项的字段在编辑窗口旁的紧凑面板里编辑 -->
+  <FieldPackPanel
+    v-for="p in openPanels"
+    :key="p.key"
+    :title="panelSource(p.key)?.name || ''"
+    :icon="panelSource(p.key)?.icon || ''"
+    :fields="panelFields(p.key)"
+    :values="form.custom_fields"
+    :x="p.x"
+    :y="p.y"
+    :width="EDIT_W"
+    :placed="p.placed"
+    :totp-row="
+      panelSource(p.key)?.fields.some((f) => f.field_type === 'totp')
+        ? { configured: !!form.totp_secret, summary: totpSummary }
+        : undefined
+    "
+    @close="closePack(p.key)"
+    @open-totp="showTotpDrawer = true"
+    @update:field="(k: string, v: string) => (form.custom_fields[k] = v)"
+    @resize="(h: number) => onPanelResize(p.key, h)"
+  />
 </template>
+
+<style scoped>
+.pack-chip {
+  cursor: pointer;
+}
+
+.pack-progress {
+  margin-left: 4px;
+  font-size: 11px;
+  opacity: 0.75;
+}
+</style>

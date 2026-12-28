@@ -15,6 +15,7 @@ declare module 'vue' {
     AssemblyPickerDialog: typeof import('./components/AssemblyPickerDialog.vue')['default']
     BackupListDialog: typeof import('./components/BackupListDialog.vue')['default']
     CreateVaultDialog: typeof import('./components/CreateVaultDialog.vue')['default']
+    FieldPackPanel: typeof import('./components/FieldPackPanel.vue')['default']
     NAlert: typeof import('naive-ui')['NAlert']
     NButton: typeof import('naive-ui')['NButton']
     NCard: typeof import('naive-ui')['NCard']
