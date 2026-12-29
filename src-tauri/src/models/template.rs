@@ -16,6 +16,7 @@ use super::{
 /// 底层仍以 `String` 存以便跨项目复用。
 /// `Totp` 为特殊渲染类型：前端渲染为两步验证配置区，
 /// 数据落条目的 totp_* 内置字段而非 custom_fields（key 不参与存储）。
+/// `MultilineSecret` 为多行密文（私钥、证书 PEM 等长文本）：textarea 渲染 + 遮蔽显示，可点击临时明文。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "snake_case")]
 pub enum TemplateFieldType {
@@ -26,6 +27,8 @@ pub enum TemplateFieldType {
     Email,
     Phone,
     Multiline,
+    /// 多行密文：私钥 / 证书等需要整段粘贴又要遮蔽的长文本
+    MultilineSecret,
     Date,
     /// 两步验证（TOTP）配置；数据不存 custom_fields，落条目 totp_* 内置字段
     Totp,

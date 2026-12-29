@@ -15,11 +15,17 @@ import AddRoleDialog from "./AddRoleDialog.vue";
 import TagPickerDialog from "./TagPickerDialog.vue";
 import AssemblyPickerDialog from "./AssemblyPickerDialog.vue";
 import FieldPackPanel from "./FieldPackPanel.vue";
+import SshKeyActions from "./SshKeyActions.vue";
 import {
   pickRecommendation,
   type MatchResult,
 } from "../utils/templateMatcher";
-import { BUILTIN_MODULES, type FieldModule } from "../utils/builtinModules";
+import {
+  BUILTIN_MODULES,
+  SSH_FIELDS,
+  SSH_KEY_MODULE_ID,
+  type FieldModule,
+} from "../utils/builtinModules";
 import TotpConfigForm, { type TotpConfig } from "./TotpConfigForm.vue";
 import { handleDragRegionMouseDown } from "../utils/windowDrag";
 
@@ -293,6 +299,11 @@ function panelFields(key: string): TemplateField[] {
 /** 装配项是否声明了 totp 字段——是则它的面板里直接配 TOTP */
 function panelHasTotp(key: string): boolean {
   return !!panelSource(key)?.fields.some((f) => f.field_type === "totp");
+}
+
+/** 只有 SSH 密钥功能项的浮动面板底栏带「从文件读入 / 解析 / 导出密钥文件」 */
+function panelHasSshActions(key: string): boolean {
+  return key === `mod:${SSH_KEY_MODULE_ID}`;
 }
 
 /** 胶囊上的填充进度：普通字段 n/m；纯 totp 项显示配置状态 */
@@ -910,6 +921,16 @@ function onTagPickerUpdate(next: string[]) {
         v-if="panelHasTotp(p.key)"
         v-model="totpModel"
         @suggest-user-id="onSuggestUserId"
+      />
+    </template>
+    <template #actions>
+      <SshKeyActions
+        v-if="panelHasSshActions(p.key)"
+        :private-key="form.custom_fields[SSH_FIELDS.privateKey] || ''"
+        :public-key="form.custom_fields[SSH_FIELDS.publicKey] || ''"
+        :passphrase="form.custom_fields[SSH_FIELDS.passphrase] || ''"
+        :algorithm="form.custom_fields[SSH_FIELDS.algorithm] || ''"
+        @update:field="(k: string, v: string) => (form.custom_fields[k] = v)"
       />
     </template>
   </FieldPackPanel>

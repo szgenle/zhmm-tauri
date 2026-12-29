@@ -6,6 +6,7 @@
  * 并在挂载后通过 resize 事件拿到实际高度，用于叠放后续面板。
  * 自身只负责：高度贴内容（超出视口时内容区滚动、头尾钉住）与普通字段渲染；
  * 装配项声明了 totp 字段时，由父组件经 totp 插槽放入 TOTP 配置表单，面板本身不关心 TOTP。
+ * actions 插槽：装配项专属动作（如 SSH 密钥的读入 / 导出）钉在底栏左侧，无则底栏只剩「完成」。
  * 字段值不拷贝：values 只读，所有输入经 update:field 交回父组件直接写表单。
  */
 import { onBeforeUnmount, onMounted, ref } from "vue";
@@ -87,11 +88,14 @@ onBeforeUnmount(() => {
           <slot name="totp" />
         </n-form>
         <template #footer>
-          <n-space justify="end">
+          <div class="pack-footer">
+            <n-space :size="6" align="center">
+              <slot name="actions" />
+            </n-space>
             <n-button type="primary" size="small" @click="emit('close')">
               完成
             </n-button>
-          </n-space>
+          </div>
         </template>
       </n-card>
     </div>
@@ -99,6 +103,13 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
+.pack-footer {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+
 .pack-panel {
   position: fixed;
   /* z-index 由 v-zindexable 指令内联写入，与 naive-ui 弹窗共用计数器 */

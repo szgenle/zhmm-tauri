@@ -20,6 +20,22 @@ pub fn parse_ssh_key(private_key: String, passphrase: Option<String>) -> SshKeyI
     ssh_key::inspect(&private_key, passphrase.as_deref())
 }
 
+/// 密钥文件保存对话框的默认落点：`~/.ssh`（存在时）下的 `file_name`，否则家目录下。
+/// 只拼路径不建目录——用户在对话框里确认了才落盘
+#[tauri::command]
+pub fn default_ssh_path(file_name: String) -> AppResult<String> {
+    let home = std::env::var_os("HOME")
+        .or_else(|| std::env::var_os("USERPROFILE"))
+        .map(PathBuf::from)
+        .ok_or_else(|| AppError::Other("无法确定家目录".into()))?;
+    let dir = if home.join(".ssh").is_dir() {
+        home.join(".ssh")
+    } else {
+        home
+    };
+    Ok(dir.join(file_name).to_string_lossy().into_owned())
+}
+
 #[derive(serde::Serialize)]
 pub struct SshKeyFiles {
     pub private_path: String,

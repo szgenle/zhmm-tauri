@@ -29,6 +29,20 @@ export interface FieldModule {
   fields: TemplateField[];
 }
 
+/**
+ * SSH 密钥模组的字段 key 与模组 id。
+ * 这个模组带专属动作（从文件读入 / 解析 / 还原密钥文件），SshKeyActions 与编辑对话框靠这些常量对接，
+ * 避免魔法字符串散落；改 key 等于改存量数据的落点，不要动。
+ */
+export const SSH_KEY_MODULE_ID = "ssh_key";
+export const SSH_FIELDS = {
+  privateKey: "ssh_private_key",
+  publicKey: "ssh_public_key",
+  passphrase: "ssh_passphrase",
+  fingerprint: "ssh_fingerprint",
+  algorithm: "ssh_algorithm",
+} as const;
+
 export const BUILTIN_MODULES: FieldModule[] = [
   {
     id: "totp",
@@ -62,6 +76,44 @@ export const BUILTIN_MODULES: FieldModule[] = [
         label: "问答",
         field_type: "multiline",
         placeholder: "格式：问题 —— 答案（每行一条）",
+      },
+    ],
+  },
+  {
+    id: SSH_KEY_MODULE_ID,
+    name: "SSH 密钥",
+    icon: "🗝️",
+    description: "保存私钥 / 公钥 / 口令，可从密钥文件读入自动解析指纹，也能随时还原成密钥文件",
+    fields: [
+      {
+        key: SSH_FIELDS.privateKey,
+        label: "私钥",
+        field_type: "multiline_secret",
+        placeholder: "-----BEGIN OPENSSH PRIVATE KEY-----",
+      },
+      {
+        key: SSH_FIELDS.publicKey,
+        label: "公钥",
+        field_type: "multiline",
+        placeholder: "ssh-ed25519 AAAA… user@host",
+      },
+      {
+        key: SSH_FIELDS.passphrase,
+        label: "口令",
+        field_type: "secret",
+        placeholder: "私钥口令（无则留空）",
+      },
+      {
+        key: SSH_FIELDS.fingerprint,
+        label: "指纹",
+        field_type: "text",
+        placeholder: "SHA256:…（从文件读入时自动填）",
+      },
+      {
+        key: SSH_FIELDS.algorithm,
+        label: "算法",
+        field_type: "text",
+        placeholder: "ED25519 / RSA 4096（从文件读入时自动填）",
       },
     ],
   },

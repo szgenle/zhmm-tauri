@@ -126,6 +126,38 @@ export const api = {
   parseOtpauth(uri: string): Promise<OtpAuthParams> {
     return invoke("parse_otpauth", { uri });
   },
+  // SSH 密钥（功能项「SSH 密钥」的文件读入 / 解析 / 还原；解析全程本地）
+  /** 读私钥文件为文本（去 BOM、CRLF→LF），大小上限与非 UTF-8 由后端把关 */
+  readSshKeyFile(path: string): Promise<string> {
+    return invoke("read_ssh_key_file", { path });
+  },
+  /** 解析私钥原文；带口令的私钥需传 passphrase，返回体里的 status 告诉调用方下一步 */
+  parseSshKey(privateKey: string, passphrase?: string | null): Promise<SshKeyInfo> {
+    return invoke("parse_ssh_key", { privateKey, passphrase: passphrase || null });
+  },
+  /** 保存对话框的默认落点：`~/.ssh`（存在时）下的 file_name，否则家目录；只拼路径不建目录 */
+  defaultSshPath(fileName: string): Promise<string> {
+    return invoke("default_ssh_path", { fileName });
+  },
+  /**
+   * 还原密钥文件对：`path` 为私钥落点，公钥写到 `path` + `.pub`；公钥为空时后端从私钥派生。
+   * 明文落盘，后端先验证 `masterPassword`，错误会以 "主密码错误" 报错。
+   */
+  exportSshKey(
+    path: string,
+    privateKey: string,
+    publicKey: string,
+    passphrase: string | null,
+    masterPassword: string,
+  ): Promise<SshKeyFiles> {
+    return invoke("export_ssh_key", {
+      path,
+      privateKey,
+      publicKey,
+      passphrase,
+      masterPassword,
+    });
+  },
   /**
    * 导出当前密码库为 xlsx（明文落盘）。
    * 后端会先验证 `masterPassword`，错误会以 "主密码错误" 报错。
@@ -406,6 +438,24 @@ export interface OtpAuthParams {
   issuer: string;
 }
 
+/** 私钥解析状态：ok 直接回填 / need_passphrase 索要口令 / wrong_passphrase 口令不对 / unrecognized 只存原文 */
+export type SshKeyStatus = "ok" | "need_passphrase" | "wrong_passphrase" | "unrecognized";
+
+export interface SshKeyInfo {
+  status: SshKeyStatus;
+  /** 公钥 authorized_keys 单行（算法 + base64，无注释）；非 ok 时为空 */
+  public_key: string;
+  /** SHA256 指纹 */
+  fingerprint: string;
+  /** 算法描述，如 ED25519 / RSA 4096 */
+  algorithm: string;
+}
+
+export interface SshKeyFiles {
+  private_path: string;
+  public_path: string;
+}
+
 export interface AppSettings {
   theme: string; // "auto" | "light" | "dark"
   auto_lock_minutes: number; // 0 = 不自动锁定
@@ -504,6 +554,8 @@ export type TemplateFieldType =
   | "email"
   | "phone"
   | "multiline"
+  // 多行密文：textarea 渲染 + 遮蔽显示（私钥、证书等长文本），数据仍落 custom_fields
+  | "multiline_secret"
   | "date"
   // 特殊渲染类型：前端渲染为两步验证配置区，数据落条目 totp_* 字段而非 custom_fields
   | "totp";

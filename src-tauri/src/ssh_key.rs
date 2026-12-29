@@ -61,9 +61,14 @@ pub fn read_key_file(path: &Path) -> AppResult<String> {
     Ok(normalize(&text))
 }
 
-/// 统一换行为 LF 并去首尾空白——OpenSSH 客户端对 CRLF 容错但不保证，入库与落盘一律归一
+/** 统一换行为 LF 并去首尾空白——OpenSSH 客户端对 CRLF 容错但不保证，入库与落盘一律归一。
+ * BOM（Windows 编辑器常见）不属于 Unicode 空白，trim 不会去掉，得单独剥 */
 fn normalize(s: &str) -> String {
-    s.replace("\r\n", "\n").trim().to_string()
+    s.strip_prefix('\u{FEFF}')
+        .unwrap_or(s)
+        .replace("\r\n", "\n")
+        .trim()
+        .to_string()
 }
 
 /// 解析私钥；`passphrase` 仅在私钥带口令时使用
@@ -110,8 +115,8 @@ fn load(text: &str) -> Option<PrivateKey> {
     }
     use rsa::pkcs1::DecodeRsaPrivateKey;
     use rsa::pkcs8::DecodePrivateKey;
-    let pem_key = rsa::RsaPrivateKey::from_pkcs1_pem(text)
-        .or_else(|_| rsa::RsaPrivateKey::from_pkcs8_pem(text))
+    let pem_key = rsa::PrivateKey::from_pkcs1_pem(text)
+        .or_else(|_| rsa::PrivateKey::from_pkcs8_pem(text))
         .ok()?;
     let pair = ssh_key::private::RsaKeypair::try_from(&pem_key).ok()?;
     PrivateKey::new(ssh_key::private::KeypairData::Rsa(pair), "").ok()
@@ -153,9 +158,8 @@ pub fn export_pair(
     }
     let public_key = normalize(public_key);
     let public_key = if public_key.is_empty() {
-        derive_public_key(&private_key, passphrase).ok_or_else(|| {
-            AppError::Invalid("公钥为空且无法从私钥派生，请先填写公钥".into())
-        })?
+        derive_public_key(&private_key, passphrase)
+            .ok_or_else(|| AppError::Invalid("公钥为空且无法从私钥派生，请先填写公钥".into()))?
     } else {
         public_key
     };
@@ -239,7 +243,7 @@ mod tests {
     #[test]
     fn plaintext_openssh_roundtrip() {
         let key = PrivateKey::random(&mut SeqRng(7), Algorithm::Ed25519).unwrap();
-        let text = key.to_openssh(ssh_key::LineEnding::LF).unwrap().to_string();
+        let text = normalize(&key.to_openssh(ssh_key::LineEnding::LF).unwrap());
 
         let info = inspect(&text, None);
         assert_eq!(info.status, SshKeyStatus::Ok);
@@ -261,8 +265,14 @@ mod tests {
         let text = enc.to_openssh(ssh_key::LineEnding::LF).unwrap().to_string();
 
         assert_eq!(inspect(&text, None).status, SshKeyStatus::NeedPassphrase);
-        assert_eq!(inspect(&text, Some("")).status, SshKeyStatus::NeedPassphrase);
-        assert_eq!(inspect(&text, Some("nope")).status, SshKeyStatus::WrongPassphrase);
+        assert_eq!(
+            inspect(&text, Some("")).status,
+            SshKeyStatus::NeedPassphrase
+        );
+        assert_eq!(
+            inspect(&text, Some("nope")).status,
+            SshKeyStatus::WrongPassphrase
+        );
         let ok = inspect(&text, Some("hunter42"));
         assert_eq!(ok.status, SshKeyStatus::Ok);
         assert_eq!(ok.public_key, plain_pub);
@@ -275,23 +285,24 @@ mod tests {
     fn unrecognized_inputs() {
         assert_eq!(inspect("hello", None).status, SshKeyStatus::Unrecognized);
         assert_eq!(inspect("", None).status, SshKeyStatus::Unrecognized);
-        let fake = "-----BEGIN OPENSSH PRIVATE KEY-----\nZ2FyYmFnZQ==\n-----END OPENSSH PRIVATE KEY-----";
+        let fake =
+            "-----BEGIN OPENSSH PRIVATE KEY-----\nZ2FyYmFnZQ==\n-----END OPENSSH PRIVATE KEY-----";
         assert_eq!(inspect(fake, None).status, SshKeyStatus::Unrecognized);
     }
 
     #[test]
     fn pem_rsa_pkcs1_and_pkcs8() {
-        let rsa_key = rsa::RsaPrivateKey::new(&mut SeqRng(17), 2048).unwrap();
+        let rsa_key = rsa::PrivateKey::new(&mut SeqRng(17), 2048).unwrap();
         use rsa::pkcs1::EncodeRsaPrivateKey;
         use rsa::pkcs8::EncodePrivateKey;
 
-        let pkcs1 = rsa_key.to_pkcs1_pem().unwrap();
+        let pkcs1 = rsa_key.to_pkcs1_pem(rsa::pkcs1::LineEnding::LF).unwrap();
         let info = inspect(&pkcs1, None);
         assert_eq!(info.status, SshKeyStatus::Ok);
         assert_eq!(info.algorithm, "RSA 2048");
         assert!(info.public_key.starts_with("ssh-rsa "));
 
-        let pkcs8 = rsa_key.to_pkcs8_pem().unwrap();
+        let pkcs8 = rsa_key.to_pkcs8_pem(rsa::pkcs8::LineEnding::LF).unwrap();
         let info8 = inspect(&pkcs8, None);
         assert_eq!(info8.status, SshKeyStatus::Ok);
         assert_eq!(info8.public_key, info.public_key);
@@ -300,7 +311,7 @@ mod tests {
     #[test]
     fn export_pair_writes_files_with_permissions() {
         let key = PrivateKey::random(&mut SeqRng(23), Algorithm::Ed25519).unwrap();
-        let text = key.to_openssh(ssh_key::LineEnding::LF).unwrap().to_string();
+        let text = normalize(&key.to_openssh(ssh_key::LineEnding::LF).unwrap());
         let expected_pub = key.public_key().to_openssh().unwrap();
         let dir = temp_dir();
         let priv_path = dir.join("id_ed25519");

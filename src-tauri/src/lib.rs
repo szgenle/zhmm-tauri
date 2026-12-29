@@ -8,7 +8,7 @@ pub mod io_xlsx;
 pub mod models;
 mod settings;
 mod site_catalog;
-mod ssh_key;
+pub mod ssh_key;
 pub mod totp;
 pub mod vault;
 
@@ -49,6 +49,10 @@ pub fn run() {
             commands::get_password_history,
             commands::generate_totp,
             commands::parse_otpauth,
+            commands::read_ssh_key_file,
+            commands::parse_ssh_key,
+            commands::default_ssh_path,
+            commands::export_ssh_key,
             commands::export_xlsx,
             commands::import_xlsx,
             commands::backup_to_file,
@@ -106,9 +110,6 @@ pub fn run() {
             commands::cache_favicon,
             commands::check_url_health,
             commands::batch_add_tag,
-            commands::read_ssh_key_file,
-            commands::parse_ssh_key,
-            commands::export_ssh_key,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
