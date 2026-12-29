@@ -59,7 +59,7 @@ export const SSH_FIELDS = {
 
 /**
  * Android 签名模组的字段 key 与模组 id。
- * AndroidSigningActions（解析密钥库）与编辑对话框靠这些常量对接；改 key 等于改存量数据的落点，不要动。
+ * AndroidSigningActions（解析 / 新建密钥库）与编辑对话框靠这些常量对接；改 key 等于改存量数据的落点，不要动。
  */
 export const ANDROID_SIGNING_MODULE_ID = "android_signing";
 export const ANDROID_FIELDS = {
@@ -154,7 +154,7 @@ export const BUILTIN_MODULES: FieldModule[] = [
     icon: "🔐",
     group: "developer",
     description:
-      "保存发布签名密钥库（.jks / .keystore / .p12）及库口令、别名、密钥口令，可自动解析证书指纹，也能随时原样还原成文件",
+      "保存发布签名密钥库（.jks / .keystore / .p12）及库口令、别名、密钥口令，可自动解析证书指纹，也能直接新建密钥库或随时原样还原成文件",
     fields: [
       { key: ANDROID_FIELDS.keystoreFile, label: "密钥库", field_type: "file" },
       {
@@ -167,7 +167,7 @@ export const BUILTIN_MODULES: FieldModule[] = [
         key: ANDROID_FIELDS.alias,
         label: "别名",
         field_type: "text",
-        placeholder: "keyAlias（解析密钥库时自动填）",
+        placeholder: "keyAlias（解析 / 新建密钥库时自动填）",
       },
       {
         key: ANDROID_FIELDS.keyPassword,

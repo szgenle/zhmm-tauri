@@ -71,6 +71,10 @@ jks = { version = "0.3", default-features = false }
 p12-keystore = "0.3"
 # 证书 MD5 指纹（微信等国内 SDK 的「应用签名」）；sha1 / sha2 已有
 md-5 = "0.10"
+# 新建 Android 签名密钥库：自签名证书。RSA 密钥对由上面的 rsa crate 生成后喂给它（ring 后端只会签不会生成 RSA）
+rcgen = { version = "0.14", default-features = false, features = ["crypto", "ring"] }
+# rcgen 的私钥入参类型 PrivatePkcs8KeyDer 在这里；ureq → rustls 已把它编进依赖树，不新增编译
+rustls-pki-types = "1"
 
 # 数据与状态
 uuid = { version = "1", features = ["v4", "serde"] }

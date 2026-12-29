@@ -2,16 +2,17 @@
 /**
  * Android 签名功能项的专属动作条（放在 FieldPackPanel 的 actions 插槽）：
  *  - 解析密钥库：用库口令打开 JKS / PKCS#12 → 读出别名、算证书 SHA-1 / SHA-256 / MD5 指纹并回填
+ *  - 新建密钥库：填别名 + 口令 → 后端生成 RSA 2048 自签证书的 PKCS#12 → 文件 / 口令 / 别名 / 指纹一次填入
  *
  * 证书在密钥库里是明文（库口令保护的是私钥与整体校验），所以不需要密钥口令；
  * 库口令为空、或字段里的口令打不开时弹小窗索要，成功与否以后端返回的 status 为准。
  * 多条目时弹选择窗（宽大于高的单列列表）。字段值不拷贝：props 只读，写入经 update:field 交回父组件。
  */
-import { ref } from "vue";
-import { useMessage } from "naive-ui";
+import { computed, reactive, ref } from "vue";
+import { useDialog, useMessage } from "naive-ui";
 import { api, type AndroidKeystoreEntry } from "../api";
 import { ANDROID_FIELDS } from "../utils/builtinModules";
-import { parseFileValue } from "../utils/fileField";
+import { encodeFileValue, formatBytes, parseFileValue } from "../utils/fileField";
 
 const props = defineProps<{
   keystoreFile: string;
@@ -24,6 +25,7 @@ const emit = defineEmits<{
 }>();
 
 const message = useMessage();
+const dialog = useDialog();
 const parsing = ref(false);
 
 function setField(key: string, v: string) {
@@ -127,6 +129,131 @@ function confirmPassword() {
   }
   parseWith(passwordInput.value);
 }
+
+// ===== 新建密钥库 =====
+const DEFAULT_VALIDITY_DAYS = 10000;
+/** Google Play 对上传 apk 的签名证书要求：至少到这一天 */
+const PLAY_MIN_EXPIRY = "2033-10-22";
+
+const showCreate = ref(false);
+const creating = ref(false);
+const createForm = reactive({
+  alias: "",
+  password: "",
+  common_name: "",
+  organization: "",
+  organizational_unit: "",
+  locality: "",
+  state: "",
+  country: "",
+  validity_days: DEFAULT_VALIDITY_DAYS as number | null,
+});
+const createError = ref("");
+
+function openCreate() {
+  createForm.alias = props.alias.trim();
+  createForm.password = "";
+  createForm.common_name = "";
+  createForm.organization = "";
+  createForm.organizational_unit = "";
+  createForm.locality = "";
+  createForm.state = "";
+  createForm.country = "";
+  createForm.validity_days = DEFAULT_VALIDITY_DAYS;
+  createError.value = "";
+  showCreate.value = true;
+}
+
+/** 按有效期算出的证书到期日（UTC 日期） */
+const notAfter = computed(() => {
+  const days = Number(createForm.validity_days);
+  if (!days || days <= 0) return "";
+  const t = new Date();
+  t.setUTCHours(0, 0, 0, 0);
+  t.setUTCDate(t.getUTCDate() + days);
+  return t.toISOString().slice(0, 10);
+});
+const expiryTooShort = computed(
+  () => notAfter.value !== "" && notAfter.value < PLAY_MIN_EXPIRY,
+);
+const validityYears = computed(() =>
+  Math.round((Number(createForm.validity_days) || 0) / 365),
+);
+
+/** 随机口令：去掉 0/O/1/l/I 这些易混字符，16 位够 Android Studio 里手输 */
+function randomPassword(len = 16): string {
+  const alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789";
+  const buf = new Uint32Array(len);
+  crypto.getRandomValues(buf);
+  return Array.from(buf, (n) => alphabet[n % alphabet.length]).join("");
+}
+
+function handleCreate() {
+  const alias = createForm.alias.trim();
+  if (!alias) {
+    createError.value = "请输入别名（如 release）";
+    return;
+  }
+  if (createForm.password.length < 6) {
+    createError.value = "库口令至少 6 位";
+    return;
+  }
+  createError.value = "";
+  if (parseFileValue(props.keystoreFile)) {
+    dialog.warning({
+      title: "替换已有的密钥库文件？",
+      content:
+        "这个条目已经有一个密钥库文件，新建会把字段里的文件换掉（保存条目后才生效）。原来的文件确定不要了再继续。",
+      positiveText: "替换并生成",
+      negativeText: "取消",
+      onPositiveClick: () => runCreate(),
+    });
+    return;
+  }
+  void runCreate();
+}
+
+async function runCreate() {
+  const alias = createForm.alias.trim();
+  const password = createForm.password;
+  creating.value = true;
+  try {
+    const created = await api.createAndroidKeystore({
+      alias,
+      store_password: password,
+      common_name: createForm.common_name,
+      organization: createForm.organization,
+      organizational_unit: createForm.organizational_unit,
+      locality: createForm.locality,
+      state: createForm.state,
+      country: createForm.country,
+      validity_days: Number(createForm.validity_days) || 0,
+    });
+    const entry: AndroidKeystoreEntry = created.info.entries[0];
+    // 文件名跟 Android Studio 的习惯一样用 .jks（内容是 PKCS#12）；别名里的路径字符换掉
+    const fileName = `${alias.replace(/[\\/:*?"<>|]/g, "_")}.jks`;
+    setField(
+      ANDROID_FIELDS.keystoreFile,
+      encodeFileValue({ name: fileName, size: created.size, data: created.data_b64 }),
+    );
+    // PKCS#12 只有一个口令，gradle 的 storePassword / keyPassword 填同一个
+    setField(ANDROID_FIELDS.keystorePassword, password);
+    setField(ANDROID_FIELDS.keyPassword, password);
+    setField(ANDROID_FIELDS.alias, entry.alias);
+    setField(ANDROID_FIELDS.sha1, entry.sha1);
+    setField(ANDROID_FIELDS.sha256, entry.sha256);
+    setField(ANDROID_FIELDS.md5, entry.md5);
+    showCreate.value = false;
+    message.success(
+      `已生成 ${fileName}（${formatBytes(created.size)}），别名 / 口令 / 指纹已填入，记得保存条目`,
+      { duration: 6000 },
+    );
+  } catch (e) {
+    message.error(`生成失败: ${e}`);
+  } finally {
+    creating.value = false;
+  }
+}
 </script>
 
 <template>
@@ -139,6 +266,113 @@ function confirmPassword() {
   >
     解析密钥库
   </n-button>
+  <n-button
+    size="tiny"
+    secondary
+    type="primary"
+    title="不用记 keytool 命令：填别名和口令，直接生成发布签名用的密钥库"
+    @click="openCreate"
+  >
+    新建密钥库
+  </n-button>
+
+  <!-- 新建密钥库 -->
+  <n-modal
+    v-model:show="showCreate"
+    preset="card"
+    title="新建 Android 签名密钥库"
+    style="width: 620px"
+    :mask-closable="false"
+  >
+    <n-alert type="info" :show-icon="false" style="margin-bottom: 12px">
+      相当于 keytool -genkeypair：RSA 2048、SHA256withRSA，PKCS#12 格式（与 Android Studio
+      新建的 .jks 内容相同）。生成后文件、口令、别名和证书指纹直接填入本条目。
+    </n-alert>
+    <n-form label-placement="left" label-width="84" :show-feedback="false">
+      <div class="grid-2">
+        <n-form-item label="别名">
+          <n-input
+            v-model:value="createForm.alias"
+            placeholder="如 release（gradle 的 keyAlias）"
+            @keyup.enter="handleCreate"
+          />
+        </n-form-item>
+        <n-form-item label="库口令">
+          <n-input-group>
+            <n-input
+              v-model:value="createForm.password"
+              type="password"
+              show-password-on="click"
+              placeholder="6 位以上"
+              @keyup.enter="handleCreate"
+            />
+            <n-button title="随机生成 16 位" @click="createForm.password = randomPassword()">
+              随机
+            </n-button>
+          </n-input-group>
+        </n-form-item>
+      </div>
+      <n-text v-if="createError" type="error" class="form-error">{{ createError }}</n-text>
+
+      <n-collapse style="margin-top: 8px">
+        <n-collapse-item title="高级：证书信息与有效期" name="adv">
+          <div class="grid-2">
+            <n-form-item label="CN">
+              <n-input v-model:value="createForm.common_name" placeholder="默认同别名" />
+            </n-form-item>
+            <n-form-item label="O 组织">
+              <n-input v-model:value="createForm.organization" placeholder="可留空" />
+            </n-form-item>
+            <n-form-item label="OU 部门">
+              <n-input v-model:value="createForm.organizational_unit" placeholder="可留空" />
+            </n-form-item>
+            <n-form-item label="C 国家">
+              <n-input
+                v-model:value="createForm.country"
+                placeholder="两位代码，如 CN"
+                maxlength="2"
+              />
+            </n-form-item>
+            <n-form-item label="L 城市">
+              <n-input v-model:value="createForm.locality" placeholder="可留空" />
+            </n-form-item>
+            <n-form-item label="ST 省 / 州">
+              <n-input v-model:value="createForm.state" placeholder="可留空" />
+            </n-form-item>
+            <n-form-item label="有效期">
+              <n-input-number
+                v-model:value="createForm.validity_days"
+                :min="1"
+                :max="36500"
+                :step="365"
+                style="width: 100%"
+              >
+                <template #suffix>天</template>
+              </n-input-number>
+            </n-form-item>
+          </div>
+          <n-text depth="3" class="form-hint">
+            证书到期日 {{ notAfter || "—" }}，约 {{ validityYears }} 年
+            <template v-if="expiryTooShort">
+              ；<n-text type="error">Google Play 要求签名证书至少到 2033-10-22，请加大有效期</n-text>
+            </template>
+          </n-text>
+        </n-collapse-item>
+      </n-collapse>
+    </n-form>
+    <n-alert type="warning" :show-icon="false" style="margin-top: 12px">
+      发布签名密钥库丢了就无法更新 app（国内渠道尤其），请随密码库一起备份；要用时点「导出」还原成
+      .jks 文件交给 Android Studio。
+    </n-alert>
+    <template #footer>
+      <n-space justify="end">
+        <n-button @click="showCreate = false">取消</n-button>
+        <n-button type="primary" :loading="creating" @click="handleCreate">
+          生成并填入
+        </n-button>
+      </n-space>
+    </template>
+  </n-modal>
 
   <!-- 库口令小窗 -->
   <n-modal
@@ -206,6 +440,24 @@ function confirmPassword() {
 </template>
 
 <style scoped>
+.grid-2 {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px 16px;
+}
+
+.form-error {
+  display: block;
+  margin-top: 6px;
+  font-size: 12px;
+}
+
+.form-hint {
+  display: block;
+  margin-top: 8px;
+  font-size: 12px;
+}
+
 .pick-list {
   display: flex;
   flex-direction: column;

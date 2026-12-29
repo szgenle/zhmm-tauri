@@ -59,6 +59,7 @@ pub fn run() {
             commands::write_file_b64,
             commands::default_home_path,
             commands::parse_android_keystore,
+            commands::create_android_keystore,
             commands::export_xlsx,
             commands::import_xlsx,
             commands::backup_to_file,

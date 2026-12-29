@@ -179,6 +179,13 @@ export const api = {
     return invoke("parse_android_keystore", { data, password });
   },
   /**
+   * 新建 Android 签名密钥库：RSA 2048 自签名证书打包成 PKCS#12（与 Android Studio 新建的 .jks 内容相同）。
+   * 返回文件字节 base64（可直接 encodeFileValue 进文件字段）与解析好的指纹；参数不合法（别名空 / 口令太短）抛错
+   */
+  createAndroidKeystore(params: CreateKeystoreParams): Promise<CreatedKeystore> {
+    return invoke("create_android_keystore", { params });
+  },
+  /**
    * 导出当前密码库为 xlsx（明文落盘）。
    * 后端会先验证 `masterPassword`，错误会以 "主密码错误" 报错。
    */
@@ -495,6 +502,35 @@ export interface AndroidKeystoreInfo {
   /** 识别出的格式 JKS / PKCS12；unrecognized 时为空串 */
   format: string;
   entries: AndroidKeystoreEntry[];
+}
+
+/** 新建密钥库的入参（字段名与 Rust 端 CreateKeystoreParams 一致，走 snake_case） */
+export interface CreateKeystoreParams {
+  /** 条目别名（即 gradle 的 keyAlias），证书 CN 留空时也用它 */
+  alias: string;
+  /** 库口令，6–128 位；PKCS#12 只有一个口令，密钥口令与它相同 */
+  store_password: string;
+  /** 以下证书信息留空就不写进 DN */
+  common_name: string;
+  organization: string;
+  organizational_unit: string;
+  locality: string;
+  state: string;
+  /** 两位国家代码（如 CN） */
+  country: string;
+  /** 有效期（天）；0 → 后端默认 10000 天 */
+  validity_days: number;
+}
+
+export interface CreatedKeystore {
+  /** PKCS#12 文件字节的 base64 */
+  data_b64: string;
+  size: number;
+  validity_days: number;
+  /** 证书到期日 YYYY-MM-DD */
+  not_after: string;
+  /** 后端回读自检时算出的指纹，直接拿去填字段 */
+  info: AndroidKeystoreInfo;
 }
 
 /** read_file_b64 的返回体 */
