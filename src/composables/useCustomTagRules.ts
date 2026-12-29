@@ -66,17 +66,17 @@ export const PRESET_RULES: CustomTagRule[] = [
   {
     id: "preset_tencent",
     name: "腾讯系",
-    keywords: ["tencent", "qq.com", "weixin", "wechat", "qcloud", "txcloud", "qlive", "coding.net"],
+    keywords: ["tencent", "qq.com", "weixin", "wechat", "qcloud", "txcloud", "qlive", "coding.net", "wegame", "dnspod", "douyu", "foxmail"],
   },
   {
     id: "preset_alibaba",
     name: "阿里系",
-    keywords: ["alibaba", "aliyun", "taobao", "alipay", "tmall", "dingtalk", "amap", "youku", "qoder.com"],
+    keywords: ["alibaba", "aliyun", "taobao", "alipay", "tmall", "dingtalk", "amap", "youku", "qoder.com", "1688", "aliexpress", "ele.me", "fliggy", "lazada", "umeng"],
   },
   {
     id: "preset_bytedance",
     name: "字节系",
-    keywords: ["bytedance", "douyin", "toutiao", "oceanengine", "pangle", "feishu", "lark", "csjplatform.com", "trae.ai", "trae.cn"],
+    keywords: ["bytedance", "douyin", "toutiao", "oceanengine", "pangle", "feishu", "lark", "csjplatform.com", "trae.ai", "trae.cn", "capcut", "jianying", "xigua"],
   },
   {
     id: "preset_baidu",
@@ -91,12 +91,17 @@ export const PRESET_RULES: CustomTagRule[] = [
   {
     id: "preset_microsoft",
     name: "微软",
-    keywords: ["microsoft", "azure", "office365", "outlook", "live.com", "xbox", "github.com"],
+    keywords: ["microsoft", "azure", "office365", "outlook", "live.com", "xbox", "github.com", "bing", "visualstudio", "linkedin", "nuget"],
   },
   {
     id: "preset_apple",
     name: "苹果",
     keywords: ["apple.com", "icloud", "itunes", "appstore"],
+  },
+  {
+    id: "preset_amazon",
+    name: "Amazon",
+    keywords: ["amazon", "twitch"],
   },
 ];
 
