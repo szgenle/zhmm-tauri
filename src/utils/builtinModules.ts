@@ -109,6 +109,62 @@ export const BUILTIN_MODULES: FieldModule[] = [
     ],
   },
   {
+    // 驾驶证与行驶证是同源证件（车管所），常一起装配在同一条目（如交管12123 账号），
+    // 故做成可多选的模组而非单选互斥的类型；字段 key 与历史模板版保持一致，已填数据无缝继承
+    id: "driver_license",
+    name: "驾驶证",
+    icon: "🚗",
+    description: "证号 / 准驾车型 / 有效期等，可与行驶证装配在同一个条目",
+    fields: [
+      {
+        key: "license_no",
+        label: "证号",
+        field_type: "secret",
+        placeholder: "与身份证号相同",
+      },
+      { key: "holder_name", label: "姓名", field_type: "text" },
+      {
+        key: "drive_class",
+        label: "准驾车型",
+        field_type: "text",
+        placeholder: "C1 / C2 / A2…",
+      },
+      { key: "first_issue_date", label: "初次领证日期", field_type: "date" },
+      { key: "valid_until", label: "有效期至", field_type: "date" },
+      { key: "file_no", label: "档案编号", field_type: "text" },
+    ],
+  },
+  {
+    id: "vehicle_license",
+    name: "行驶证",
+    icon: "🚙",
+    description: "车牌 / VIN / 发动机号等，一车一本，可与驾驶证装配在同一个条目",
+    fields: [
+      {
+        key: "plate_no",
+        label: "车牌号",
+        field_type: "text",
+        placeholder: "如：粤B·12345",
+      },
+      {
+        key: "vehicle_type",
+        label: "车辆类型",
+        field_type: "text",
+        placeholder: "小型轿车 / SUV / MPV…",
+      },
+      { key: "owner", label: "所有人", field_type: "text" },
+      { key: "model", label: "品牌型号", field_type: "text" },
+      {
+        key: "vin",
+        label: "车辆识别代号",
+        field_type: "text",
+        placeholder: "VIN，17 位",
+      },
+      { key: "engine_no", label: "发动机号", field_type: "text" },
+      { key: "register_date", label: "注册日期", field_type: "date" },
+    ],
+  },
+  {
     id: SSH_KEY_MODULE_ID,
     name: "SSH 密钥",
     icon: "🗝️",

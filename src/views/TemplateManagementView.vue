@@ -491,7 +491,7 @@ const columns: DataTableColumns<AccountTemplate> = [
 ];
 
 const builtinIds = computed(() =>
-  new Set(["bank_card", "id_card", "game", "sim_card"]),
+  new Set(["bank_card", "id_card", "sim_card", "game"]),
 );
 const hasAllBuiltins = computed(() => {
   const ids = new Set(templates.value.map((t) => t.id));
