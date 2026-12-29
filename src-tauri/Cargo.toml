@@ -60,6 +60,10 @@ base64 = "0.22"
 sha1 = "0.10"
 sha2 = "0.10"
 url = "2"
+# SSH 私钥解析（OpenSSH / PEM 格式、口令解密、公钥派生与指纹）；rsa/ed25519 需显式开启，tdes 补老式 3des-cbc 加密私钥
+ssh-key = { version = "0.7", features = ["ed25519", "rsa", "encryption", "tdes"] }
+# 传统 PEM 私钥（BEGIN RSA PRIVATE KEY / BEGIN PRIVATE KEY）：ssh-key 本身不带 PEM 解码，借 rsa crate 的 pkcs1/pkcs8 解出后转 RsaKeypair
+rsa = { version = "0.10", features = ["encoding"] }
 
 # 数据与状态
 uuid = { version = "1", features = ["v4", "serde"] }
