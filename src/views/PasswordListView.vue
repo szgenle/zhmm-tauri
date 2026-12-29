@@ -43,9 +43,11 @@ import { usePasswordReveal } from "../composables/usePasswordReveal";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { writeText } from "@tauri-apps/plugin-clipboard-manager";
 import { copyAndScheduleClear } from "../settings";
+import { useRouter } from "vue-router";
 
 const message = useMessage();
 const dialog = useDialog();
+const router = useRouter();
 
 const searchQuery = ref("");
 const selectedRole = ref("");  // 空字符串表示"全部"
@@ -56,6 +58,11 @@ const { findRule } = useCustomTagRules();
 
 function findPresetRuleById(id: string) {
   return PRESET_RULES.find((r) => r.id === id);
+}
+
+/** 侧栏筛选铅笔：跳到「标签管理」页的筛选板块 */
+function goManageFilters() {
+  router.push({ name: "tag-dictionary", query: { tab: "filter" } });
 }
 
 // 模板查询表：id -> AccountTemplate。仅供「模板」列 chip 渲染使用。
@@ -709,7 +716,7 @@ onMounted(async () => {
 
 <template>
   <div class="pwd-page">
-    <TagSidebar :entries="data" :selected-tags="selectedTags" :primary-tags="primaryTags" @update:selected-tags="v => selectedTags = v" />
+    <TagSidebar :entries="data" :selected-tags="selectedTags" :primary-tags="primaryTags" @update:selected-tags="v => selectedTags = v" @manage-filters="goManageFilters" />
     <div class="pwd-main">
     <div class="toolbar">
       <div class="toolbar-left">

@@ -7,8 +7,9 @@
  * 规则不会写入条目的 tags 字段，只是一种动态视图。
  * 持久化到 localStorage：ajot_custom_tag_rules_v1。
  *
- * 预设规则（大厂分组）内置于代码中，只读，不可增删改，
- * 在侧栏中显示于用户自定义规则之前。
+ * 预设规则（大厂分组）内置于代码中，关键字只读不可改，
+ * 可整体停用/启用（停用 = 不在侧栏显示，规则不删），
+ * 停用状态持久化到 localStorage：ajot_preset_tag_rules_disabled_v1。
  */
 import { ref } from "vue";
 
@@ -20,6 +21,9 @@ export interface CustomTagRule {
 }
 
 const STORAGE_KEY = "ajot_custom_tag_rules_v1";
+
+/** 预设停用状态持久化 key（存被停用的预设 id 列表） */
+const PRESET_DISABLED_KEY = "ajot_preset_tag_rules_disabled_v1";
 
 /** 用户自定义规则在 selectedTags 数组中的前缀，用于与真实标签区分 */
 export const CUSTOM_TAG_PREFIX = "__custom__:";
@@ -147,6 +151,43 @@ function newId(): string {
   return `r${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
 }
 
+function loadDisabledPresetIds(): Set<string> {
+  try {
+    const raw = localStorage.getItem(PRESET_DISABLED_KEY);
+    if (!raw) return new Set();
+    const arr = JSON.parse(raw);
+    if (!Array.isArray(arr)) return new Set();
+    return new Set(arr.filter((x: any) => typeof x === "string"));
+  } catch {
+    return new Set();
+  }
+}
+
+// 跨组件共享的预设停用 id 集合（停用 = 不在侧栏显示，规则本身不删）
+const disabledPresetIds = ref<Set<string>>(loadDisabledPresetIds());
+
+function persistDisabled() {
+  try {
+    localStorage.setItem(PRESET_DISABLED_KEY, JSON.stringify([...disabledPresetIds.value]));
+  } catch {
+    /* ignore */
+  }
+}
+
+/** 预设规则是否启用（未被停用） */
+export function isPresetEnabled(id: string): boolean {
+  return !disabledPresetIds.value.has(id);
+}
+
+/** 启用/停用预设规则；停用仅影响侧栏显隐 */
+export function setPresetEnabled(id: string, enabled: boolean) {
+  const next = new Set(disabledPresetIds.value);
+  if (enabled) next.delete(id);
+  else next.add(id);
+  disabledPresetIds.value = next;
+  persistDisabled();
+}
+
 export function useCustomTagRules() {
   function addRule(name: string, keywords: string[]): CustomTagRule {
     const rule: CustomTagRule = {
@@ -186,5 +227,15 @@ export function useCustomTagRules() {
     return PRESET_RULES.find((r) => r.id === id);
   }
 
-  return { rules, addRule, updateRule, removeRule, findRule, findPresetRule };
+  return {
+    rules,
+    addRule,
+    updateRule,
+    removeRule,
+    findRule,
+    findPresetRule,
+    disabledPresetIds,
+    isPresetEnabled,
+    setPresetEnabled,
+  };
 }

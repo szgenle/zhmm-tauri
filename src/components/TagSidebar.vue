@@ -102,13 +102,16 @@ export function entryMatchesOtherSub(
 
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
-import { AddOutline, CreateOutline, TrashOutline } from "@vicons/ionicons5";
-import { useDialog } from "naive-ui";
+import { CreateOutline } from "@vicons/ionicons5";
 import {
   useCustomTagRules,
   matchCustomRule,
   customTagSentinel,
   presetTagSentinel,
+  isCustomTagSentinel,
+  ruleIdOfSentinel,
+  isPresetTagSentinel,
+  presetRuleIdOfSentinel,
   PRESET_RULES,
   type CustomTagRule,
 } from "../composables/useCustomTagRules";
@@ -122,7 +125,7 @@ const props = withDefaults(defineProps<{
   sortMode?: "frequency" | "recent";
   /** sortMode='recent' 时用于持久化最近使用顺序的 localStorage key */
   recentTagsKey?: string;
-  /** 用户在「标签词典」勾选的一级标签集合；非空时按交集分级，空则退化为按 tags[0] 分级 */
+  /** 用户在「标签管理」页勾选的一级标签集合；非空时按交集分级，空则退化为按 tags[0] 分级 */
   primaryTags?: string[];
 }>(), {
   mode: "single",
@@ -132,6 +135,8 @@ const props = withDefaults(defineProps<{
 
 const emit = defineEmits<{
   (e: "update:selectedTags", value: string[]): void;
+  /** 点击「筛选」区段的铅笔按钮，请求打开筛选管理（跳页面或切页内板块） */
+  (e: "manage-filters"): void;
 }>();
 
 /** 子标签最低出现次数阈值 */
@@ -327,7 +332,7 @@ const uncategorizedChecked = computed(() =>
   props.selectedTags.includes(UNCATEGORIZED_TAG),
 );
 
-// ========== 预设大厂规则（只读）==========
+// ========== 预设大厂规则（可停用，停用后不在侧栏显示）==========
 interface PresetRuleView {
   rule: CustomTagRule;
   sentinel: string;
@@ -337,7 +342,7 @@ interface PresetRuleView {
 
 const presetRuleViews = computed<PresetRuleView[]>(() => {
   const selected = new Set(props.selectedTags);
-  return PRESET_RULES.map((rule) => {
+  return PRESET_RULES.filter((rule) => isPresetEnabled(rule.id)).map((rule) => {
     const sentinel = presetTagSentinel(rule);
     let count = 0;
     for (const entry of props.entries) {
@@ -348,8 +353,8 @@ const presetRuleViews = computed<PresetRuleView[]>(() => {
 });
 
 // ========== 自定义标签（关键字筛选）==========
-const { rules, addRule, updateRule, removeRule } = useCustomTagRules();
-const dialog = useDialog();
+// 增删改已移至「标签管理」页的筛选面板（TagFilterPanel），侧栏只负责展示与切换
+const { rules, findRule, disabledPresetIds, isPresetEnabled } = useCustomTagRules();
 
 interface CustomRuleView {
   rule: CustomTagRule;
@@ -370,62 +375,19 @@ const customRuleViews = computed<CustomRuleView[]>(() => {
   });
 });
 
-// 编辑弹窗状态
-const showEditDialog = ref(false);
-const editingId = ref<string | null>(null); // null = 新建
-const editName = ref("");
-const editKeywords = ref<string[]>([]);
-
-function openCreate() {
-  editingId.value = null;
-  editName.value = "";
-  editKeywords.value = [];
-  showEditDialog.value = true;
-}
-
-function openEdit(rule: CustomTagRule) {
-  editingId.value = rule.id;
-  editName.value = rule.name;
-  editKeywords.value = [...rule.keywords];
-  showEditDialog.value = true;
-}
-
-const canSaveEdit = computed(() => {
-  return editName.value.trim().length > 0 && editKeywords.value.some((k) => k.trim());
+/** 规则被删除或预设被停用时，自动清理 selectedTags 中已失效的筛选 sentinel */
+watch([rules, disabledPresetIds], () => {
+  if (props.selectedTags.length === 0) return;
+  const dead = new Set(
+    props.selectedTags.filter((t) => {
+      if (isCustomTagSentinel(t)) return !findRule(ruleIdOfSentinel(t));
+      if (isPresetTagSentinel(t)) return !isPresetEnabled(presetRuleIdOfSentinel(t));
+      return false;
+    }),
+  );
+  if (dead.size === 0) return;
+  emit("update:selectedTags", props.selectedTags.filter((t) => !dead.has(t)));
 });
-
-function saveEdit() {
-  if (!canSaveEdit.value) return;
-  if (editingId.value) {
-    updateRule(editingId.value, {
-      name: editName.value,
-      keywords: editKeywords.value,
-    });
-  } else {
-    addRule(editName.value, editKeywords.value);
-  }
-  showEditDialog.value = false;
-}
-
-function confirmDelete(rule: CustomTagRule) {
-  dialog.warning({
-    title: "删除自定义标签",
-    content: `确定要删除自定义标签「${rule.name}」吗？`,
-    positiveText: "删除",
-    negativeText: "取消",
-    onPositiveClick: () => {
-      const sentinel = customTagSentinel(rule);
-      // 当前若选中该标签，先清除选中
-      if (props.selectedTags.includes(sentinel)) {
-        emit(
-          "update:selectedTags",
-          props.selectedTags.filter((t) => t !== sentinel),
-        );
-      }
-      removeRule(rule.id);
-    },
-  });
-}
 
 function toggle(tag: string) {
   if (props.mode === "single") {
@@ -479,9 +441,26 @@ const collapsed = ref(false);
           <span class="item-count">{{ props.entries.length }}</span>
         </div>
 
-        <!-- ====== 预设筛选（大厂分组，只读）====== -->
+        <!-- ====== 筛选（预设 + 自定义；增删改集中在「标签管理」页）====== -->
         <div class="section-header">
-          <span>预设筛选</span>
+          <span>筛选</span>
+          <n-button
+            text
+            size="tiny"
+            class="manage-btn"
+            title="管理筛选"
+            @click="emit('manage-filters')"
+          >
+            <template #icon>
+              <n-icon :component="CreateOutline" />
+            </template>
+          </n-button>
+        </div>
+        <div
+          v-if="presetRuleViews.length === 0 && customRuleViews.length === 0"
+          class="custom-empty"
+        >
+          暂无筛选项，点 ✎ 到「标签管理」添加
         </div>
         <div
           v-for="view in presetRuleViews"
@@ -494,60 +473,17 @@ const collapsed = ref(false);
           <span class="item-label">{{ view.rule.name }}</span>
           <span class="item-count">{{ view.count }}</span>
         </div>
-
-        <!-- ====== 自定义筛选 ====== -->
-        <div class="section-header">
-          <span>自定义筛选</span>
-          <n-button
-            text
-            size="tiny"
-            class="add-btn"
-            title="新建自定义标签"
-            @click="openCreate"
-          >
-            <template #icon>
-              <n-icon :component="AddOutline" />
-            </template>
-          </n-button>
+        <div
+          v-for="view in customRuleViews"
+          :key="view.sentinel"
+          class="tree-item custom-item"
+          :class="{ active: view.checked }"
+          @click="toggle(view.sentinel)"
+        >
+          <span class="primary-marker">◈</span>
+          <span class="item-label">{{ view.rule.name }}</span>
+          <span class="item-count">{{ view.count }}</span>
         </div>
-        <div v-if="customRuleViews.length === 0" class="custom-empty">
-          点 + 按关键字筛选网址
-        </div>
-        <template v-else>
-          <div
-            v-for="view in customRuleViews"
-            :key="view.sentinel"
-            class="tree-item custom-item"
-            :class="{ active: view.checked }"
-            @click="toggle(view.sentinel)"
-          >
-            <span class="primary-marker">◈</span>
-            <span class="item-label">{{ view.rule.name }}</span>
-            <span class="item-count">{{ view.count }}</span>
-            <span class="custom-actions" @click.stop>
-              <n-button
-                text
-                size="tiny"
-                title="编辑"
-                @click="openEdit(view.rule)"
-              >
-                <template #icon>
-                  <n-icon :component="CreateOutline" />
-                </template>
-              </n-button>
-              <n-button
-                text
-                size="tiny"
-                title="删除"
-                @click="confirmDelete(view.rule)"
-              >
-                <template #icon>
-                  <n-icon :component="TrashOutline" />
-                </template>
-              </n-button>
-            </span>
-          </div>
-        </template>
 
         <!-- ====== 标签 ====== -->
         <div
@@ -608,35 +544,6 @@ const collapsed = ref(false);
       </div>
     </div>
 
-    <!-- 自定义标签 编辑 / 新建 弹窗 -->
-    <n-modal
-      v-model:show="showEditDialog"
-      preset="card"
-      :title="editingId ? '编辑自定义标签' : '新建自定义标签'"
-      style="width: 420px"
-      :mask-closable="false"
-    >
-      <n-form-item label="名称" :show-feedback="false" style="margin-bottom: 12px">
-        <n-input v-model:value="editName" placeholder="如：工作邮箱" maxlength="20" show-count />
-      </n-form-item>
-      <n-form-item label="关键字" :show-feedback="false">
-        <div style="width: 100%">
-          <n-dynamic-tags v-model:value="editKeywords" />
-          <div class="hint-text">
-            匹配条目的<strong>网址 / 域名</strong>，任一关键字命中即算入此标签；
-            不区分大小写，可填如 <code>icbc.com</code>、<code>github</code>。
-          </div>
-        </div>
-      </n-form-item>
-      <template #footer>
-        <n-space justify="end">
-          <n-button @click="showEditDialog = false">取消</n-button>
-          <n-button type="primary" :disabled="!canSaveEdit" @click="saveEdit">
-            保存
-          </n-button>
-        </n-space>
-      </template>
-    </n-modal>
   </div>
 </template>
 
@@ -692,10 +599,10 @@ const collapsed = ref(false);
   text-transform: uppercase;
   user-select: none;
 }
-.section-header .add-btn {
+.section-header .manage-btn {
   opacity: 0.7;
 }
-.section-header .add-btn:hover {
+.section-header .manage-btn:hover {
   opacity: 1;
 }
 
@@ -765,25 +672,7 @@ const collapsed = ref(false);
   margin-bottom: 4px;
 }
 
-/* ====== 自定义标签项 ====== */
-.tree-item.custom-item .custom-actions {
-  display: none;
-  flex: none;
-  align-items: center;
-  gap: 2px;
-  margin-left: 4px;
-}
-.tree-item.custom-item:hover .custom-actions {
-  display: inline-flex;
-}
-.tree-item.custom-item:hover .item-count {
-  display: none;
-}
-.tree-item.custom-item.active .custom-actions :deep(.n-button) {
-  color: rgba(255, 255, 255, 0.85);
-}
-
-/* 预设规则条目：鼠标悬停时不隐藏计数（无操作按钮），颜色略暗以区分用户自定义 */
+/* 预设规则条目：颜色略暗以区分用户自定义 */
 .tree-item.preset-item .primary-marker {
   color: var(--n-text-color-3, #999);
   opacity: 0.6;
@@ -836,19 +725,6 @@ const collapsed = ref(false);
 }
 .tree-item.active .item-count {
   opacity: 0.85;
-}
-
-.hint-text {
-  margin-top: 6px;
-  font-size: 12px;
-  color: var(--n-text-color-3, #888);
-  line-height: 1.5;
-}
-.hint-text code {
-  background: var(--n-action-color, rgba(0, 0, 0, 0.05));
-  padding: 1px 4px;
-  border-radius: 3px;
-  font-size: 11px;
 }
 
 /* 深色主题适配 */

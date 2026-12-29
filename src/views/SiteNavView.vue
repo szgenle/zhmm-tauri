@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from "vue";
+import { useRouter } from "vue-router";
 import { SearchOutline, PulseOutline } from "@vicons/ionicons5";
 import { useMessage } from "naive-ui";
 import { api, type PasswordEntry, type PasswordSummary, type SiteSuggestion, type UrlHealthResult } from "../api";
@@ -23,19 +24,25 @@ import {
 } from "../composables/useCustomTagRules";
 
 const message = useMessage();
+const router = useRouter();
 
 const loading = ref(false);
 const allData = ref<PasswordSummary[]>([]);
 const searchQuery = ref("");
 /** 单选标签数组（最多一项），与 TagSidebar 统一接口 */
 const selectedTags = ref<string[]>([]);
-/** 用户在「标签词典」勾选的一级标签集合 */
+/** 用户在「标签管理」页勾选的一级标签集合 */
 const primaryTags = ref<string[]>([]);
 
 const { findRule } = useCustomTagRules();
 
 function findPresetRuleById(id: string) {
   return PRESET_RULES.find((r) => r.id === id);
+}
+
+/** 侧栏筛选铅笔：跳到「标签管理」页的筛选板块 */
+function goManageFilters() {
+  router.push({ name: "tag-dictionary", query: { tab: "filter" } });
 }
 
 // 最近使用标签（与账号管理共享同一组件，独立 key）
@@ -532,6 +539,7 @@ onMounted(loadData);
       sort-mode="recent"
       :recent-tags-key="RECENT_TAGS_KEY"
       @update:selected-tags="v => selectedTags = v"
+      @manage-filters="goManageFilters"
     />
     <div class="site-nav-main">
       <!-- 加载状态 -->

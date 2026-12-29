@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { computed, h, onMounted, ref } from "vue";
+import { computed, h, onMounted, ref, watch } from "vue";
+import { useRoute } from "vue-router";
 import { NCheckbox, useMessage, useDialog } from "naive-ui";
 import {
   DownloadOutline,
@@ -16,6 +17,7 @@ import TagSidebar, {
   computeVisibleChildrenMap,
   entryMatchesOtherSub,
 } from "../components/TagSidebar.vue";
+import TagFilterPanel from "../components/TagFilterPanel.vue";
 import {
   useCustomTagRules,
   isCustomTagSentinel,
@@ -28,6 +30,17 @@ import {
 
 const message = useMessage();
 const dialog = useDialog();
+const route = useRoute();
+
+/** 页内板块页签：filter 筛选 / primary 一级标签 / sites 站点词典 */
+const activeTab = ref<string>(route.query.tab === "filter" ? "filter" : "primary");
+// 其它页面侧栏铅笔带 ?tab=filter 跳入时，切到筛选板块
+watch(
+  () => route.query.tab,
+  (t) => {
+    if (t === "filter") activeTab.value = "filter";
+  },
+);
 
 // ========== 数据 ==========
 const tagStats = ref<CatalogTagStat[]>([]);
@@ -393,116 +406,131 @@ async function confirmImportPreset() {
       :primary-tags="primaryTagsArray"
       sort-mode="frequency"
       @update:selected-tags="v => selectedTags = v"
+      @manage-filters="activeTab = 'filter'"
     />
     <div class="tag-dict-main">
-    <div class="catalog-toolbar">
-      <n-space align="center" :size="8">
-        <n-button
-          type="primary"
-          size="small"
-          :disabled="!isDirty"
-          :loading="catalogBusy"
-          @click="savePrimary"
-        >
-          <template #icon><n-icon :component="SaveOutline" /></template>
-          保存一级标签
-        </n-button>
-        <n-button v-if="isDirty" size="small" quaternary @click="discardChanges">
-          放弃改动
-        </n-button>
-        <n-button size="small" :loading="catalogBusy" @click="openPresetDialog">
-          <template #icon><n-icon :component="DownloadOutline" /></template>
-          导入预制词典
-        </n-button>
-        <n-button size="small" :loading="catalogBusy" @click="handleExportCatalog">
-          <template #icon><n-icon :component="CloudUploadOutline" /></template>
-          导出词典
-        </n-button>
-        <n-button
-          v-if="hasUserCatalog"
-          size="small"
-          quaternary
-          type="warning"
-          :loading="catalogBusy"
-          @click="handleResetCatalog"
-        >
-          <template #icon><n-icon :component="RefreshOutline" /></template>
-          恢复默认
-        </n-button>
-      </n-space>
-      <n-input
-        v-model:value="keyword"
-        placeholder="搜索标签…"
-        clearable
-        size="small"
-        style="width: 220px"
-      >
-        <template #prefix>
-          <n-icon :component="SearchOutline" />
-        </template>
-      </n-input>
-    </div>
+      <n-tabs v-model:value="activeTab" type="line" class="mgmt-tabs">
+        <!-- ====== 筛选 ====== -->
+        <n-tab-pane name="filter" tab="筛选" display-directive="show">
+          <TagFilterPanel />
+        </n-tab-pane>
 
-    <n-text depth="3" style="font-size: 12px; display: block; margin-bottom: 10px">
-      勾选的一级标签会作为侧栏 chip 聚合维度，建议控制在 <n-text strong>16 个以内</n-text>。
-    </n-text>
-
-    <div v-if="loading" class="loading-hint">
-      <n-text depth="3" style="font-size: 12px">加载中…</n-text>
-    </div>
-    <div v-else class="tag-dict-body">
-      <!-- 左：标签清单 + 一级复选 -->
-      <div class="pane pane-tags">
-        <div class="pane-header">
-          <n-text strong style="font-size: 13px">标签</n-text>
-          <n-text depth="3" style="font-size: 12px">
-            共 {{ totalTags }}，已选 <n-text strong>{{ primaryCount }}</n-text> 个一级
-            <span v-if="isDirty" style="color: var(--n-color-warning, #f0a020)">·有未保存改动</span>
+        <!-- ====== 一级标签 ====== -->
+        <n-tab-pane name="primary" tab="一级标签" display-directive="show">
+          <div class="tab-toolbar">
+            <n-space align="center" :size="8">
+              <n-button
+                type="primary"
+                size="small"
+                :disabled="!isDirty"
+                :loading="catalogBusy"
+                @click="savePrimary"
+              >
+                <template #icon><n-icon :component="SaveOutline" /></template>
+                保存一级标签
+              </n-button>
+              <n-button v-if="isDirty" size="small" quaternary @click="discardChanges">
+                放弃改动
+              </n-button>
+            </n-space>
+            <n-input
+              v-model:value="keyword"
+              placeholder="搜索标签…"
+              clearable
+              size="small"
+              style="width: 220px"
+            >
+              <template #prefix>
+                <n-icon :component="SearchOutline" />
+              </template>
+            </n-input>
+          </div>
+          <n-text depth="3" style="font-size: 12px; display: block; margin-bottom: 10px">
+            勾选的一级标签会作为侧栏 chip 聚合维度，建议控制在 <n-text strong>16 个以内</n-text>。
           </n-text>
-        </div>
-        <n-data-table
-          class="pane-table"
-          :columns="tagColumns"
-          :data="filteredStats"
-          :pagination="{ pageSize: 100 }"
-          :flex-height="true"
-          :row-class-name="(row: any) => isPrimary(row.tag) ? 'row-primary' : ''"
-          :row-props="tagRowProps"
-          size="small"
-          :bordered="false"
-          virtual-scroll
-        />
-      </div>
+          <div v-if="loading" class="loading-hint">
+            <n-text depth="3" style="font-size: 12px">加载中…</n-text>
+          </div>
+          <div v-else class="pane pane-tags">
+            <div class="pane-header">
+              <n-text strong style="font-size: 13px">标签</n-text>
+              <n-text depth="3" style="font-size: 12px">
+                共 {{ totalTags }}，已选 <n-text strong>{{ primaryCount }}</n-text> 个一级
+                <span v-if="isDirty" style="color: var(--n-color-warning, #f0a020)">·有未保存改动</span>
+              </n-text>
+            </div>
+            <n-data-table
+              class="pane-table"
+              :columns="tagColumns"
+              :data="filteredStats"
+              :pagination="{ pageSize: 100 }"
+              :flex-height="true"
+              :row-class-name="(row: any) => isPrimary(row.tag) ? 'row-primary' : ''"
+              :row-props="tagRowProps"
+              size="small"
+              :bordered="false"
+              virtual-scroll
+            />
+          </div>
+        </n-tab-pane>
 
-      <!-- 右：站点表 -->
-      <div class="pane pane-sites">
-        <div class="pane-header">
-          <n-text strong style="font-size: 13px">站点</n-text>
-          <n-text depth="3" style="font-size: 12px">共 {{ siteEntries.length }} 条</n-text>
-          <n-input
-            v-model:value="siteKeyword"
-            placeholder="搜索域名 / 名称 / 标签…"
-            clearable
-            size="small"
-            style="width: 240px; margin-left: auto"
-          >
-            <template #prefix>
-              <n-icon :component="SearchOutline" />
-            </template>
-          </n-input>
-        </div>
-        <n-data-table
-          class="pane-table"
-          :columns="siteColumns"
-          :data="filteredSites"
-          :pagination="{ pageSize: 100 }"
-          :flex-height="true"
-          size="small"
-          :bordered="false"
-          virtual-scroll
-        />
-      </div>
-    </div>
+        <!-- ====== 站点词典 ====== -->
+        <n-tab-pane name="sites" tab="站点词典" display-directive="show">
+          <div class="tab-toolbar">
+            <n-space align="center" :size="8">
+              <n-button size="small" :loading="catalogBusy" @click="openPresetDialog">
+                <template #icon><n-icon :component="DownloadOutline" /></template>
+                导入预制词典
+              </n-button>
+              <n-button size="small" :loading="catalogBusy" @click="handleExportCatalog">
+                <template #icon><n-icon :component="CloudUploadOutline" /></template>
+                导出词典
+              </n-button>
+              <n-button
+                v-if="hasUserCatalog"
+                size="small"
+                quaternary
+                type="warning"
+                :loading="catalogBusy"
+                @click="handleResetCatalog"
+              >
+                <template #icon><n-icon :component="RefreshOutline" /></template>
+                恢复默认
+              </n-button>
+            </n-space>
+          </div>
+          <div v-if="loading" class="loading-hint">
+            <n-text depth="3" style="font-size: 12px">加载中…</n-text>
+          </div>
+          <div v-else class="pane pane-sites">
+            <div class="pane-header">
+              <n-text strong style="font-size: 13px">站点</n-text>
+              <n-text depth="3" style="font-size: 12px">共 {{ siteEntries.length }} 条</n-text>
+              <n-input
+                v-model:value="siteKeyword"
+                placeholder="搜索域名 / 名称 / 标签…"
+                clearable
+                size="small"
+                style="width: 240px; margin-left: auto"
+              >
+                <template #prefix>
+                  <n-icon :component="SearchOutline" />
+                </template>
+              </n-input>
+            </div>
+            <n-data-table
+              class="pane-table"
+              :columns="siteColumns"
+              :data="filteredSites"
+              :pagination="{ pageSize: 100 }"
+              :flex-height="true"
+              size="small"
+              :bordered="false"
+              virtual-scroll
+            />
+          </div>
+        </n-tab-pane>
+      </n-tabs>
 
     <!-- 导出词典筛选 Modal -->
     <n-modal
@@ -647,7 +675,29 @@ async function confirmImportPreset() {
   overflow: hidden;
 }
 
-.catalog-toolbar {
+/* 页内板块页签：撑满主区剩余高度 */
+.mgmt-tabs {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.mgmt-tabs :deep(.n-tabs-nav) {
+  flex: none;
+}
+.mgmt-tabs :deep(.n-tabs-pane-wrapper),
+.mgmt-tabs :deep(.n-tabs-content-wrapper) {
+  flex: 1 1 auto;
+  min-height: 0;
+}
+.mgmt-tabs :deep(.n-tab-pane) {
+  height: 100%;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.tab-toolbar {
   flex: none;
   display: flex;
   justify-content: space-between;
@@ -655,20 +705,8 @@ async function confirmImportPreset() {
   margin-bottom: 10px;
 }
 
-.tag-table {
-  flex: 1 1 auto;
-  min-height: 0;
-}
-
-.tag-dict-body {
-  flex: 1 1 auto;
-  min-height: 0;
-  display: flex;
-  gap: 12px;
-  overflow: hidden;
-}
-
 .pane {
+  flex: 1 1 auto;
   display: flex;
   flex-direction: column;
   min-height: 0;
@@ -679,13 +717,7 @@ async function confirmImportPreset() {
   overflow: hidden;
 }
 
-.pane-tags {
-  flex: 0 0 360px;
-}
 
-.pane-sites {
-  flex: 1 1 auto;
-}
 
 .pane-header {
   flex: none;
