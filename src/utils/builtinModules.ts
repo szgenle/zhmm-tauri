@@ -17,6 +17,17 @@
  */
 import type { TemplateField } from "../api";
 
+/**
+ * 模组分组标记：装配弹窗左栏按它把相邻同组切成一段，段间画分割线；
+ * 缺省 = 通用段（无标签，不隔线）。
+ */
+export type FieldModuleGroup = "general" | "developer";
+
+/** 分组在分割线上的展示名；general 是默认态，不设名 */
+export const MODULE_GROUP_LABELS: Partial<Record<FieldModuleGroup, string>> = {
+  developer: "开发者",
+};
+
 export interface FieldModule {
   /** 模组 id（会话内标识装配状态，不落盘） */
   id: string;
@@ -26,6 +37,8 @@ export interface FieldModule {
   icon: string;
   /** 一句话介绍（装配弹窗展示） */
   description: string;
+  /** 归属分组（装配弹窗左栏分段展示用，不落盘）；缺省 = 通用段 */
+  group?: FieldModuleGroup;
   /** 模组包含的字段定义 */
   fields: TemplateField[];
 }
@@ -99,6 +112,7 @@ export const BUILTIN_MODULES: FieldModule[] = [
     id: SSH_KEY_MODULE_ID,
     name: "SSH 密钥",
     icon: "🗝️",
+    group: "developer",
     description: "保存私钥 / 公钥 / 口令，可从密钥文件读入自动解析指纹，也能随时还原成密钥文件",
     fields: [
       {
@@ -138,6 +152,7 @@ export const BUILTIN_MODULES: FieldModule[] = [
     id: ANDROID_SIGNING_MODULE_ID,
     name: "Android 签名",
     icon: "🔐",
+    group: "developer",
     description:
       "保存发布签名密钥库（.jks / .keystore / .p12）及库口令、别名、密钥口令，可自动解析证书指纹，也能随时原样还原成文件",
     fields: [

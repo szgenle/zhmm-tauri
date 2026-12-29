@@ -261,3 +261,50 @@ export const COMMUNITY_PACKS: CommunityTemplatePack[] = [
     ],
   },
 ];
+
+/**
+ * 装配弹窗右栏的展示分组：库内模板没有分类字段，这里按已知来源归类（纯展示层，不写库）——
+ * 内建默认模板 → 「生活」、社区包装入的 → 来源包名、其余 → 「自建」。
+ * 组序固定：生活 → 各社区包（按上面包定义顺序）→ 自建；空组不产出。
+ */
+const BUILTIN_TEMPLATE_CATEGORY = "生活";
+const CUSTOM_TEMPLATE_CATEGORY = "自建";
+
+/** Rust default_templates 的内建模板 id（前端无副本，按 id 特判，见 src-tauri/src/models/template.rs） */
+const BUILTIN_TEMPLATE_IDS = new Set(["bank_card", "id_card", "game", "sim_card"]);
+
+function templateCategoryOf(id: string): string {
+  if (BUILTIN_TEMPLATE_IDS.has(id)) return BUILTIN_TEMPLATE_CATEGORY;
+  for (const pack of COMMUNITY_PACKS) {
+    if (pack.templates.some((t) => t.id === id)) return pack.name;
+  }
+  return CUSTOM_TEMPLATE_CATEGORY;
+}
+
+/** 分组结果：items 保持传入顺序（推荐置顶由调用方在上游处理） */
+export interface TemplateGroup {
+  /** 分组展示名 */
+  category: string;
+  /** 组内模板（库内顺序） */
+  items: AccountTemplate[];
+}
+
+/** 把库内模板切分成有序分组，供装配弹窗右栏分小节渲染 */
+export function groupTemplatesByCategory(templates: AccountTemplate[]): TemplateGroup[] {
+  const byCategory = new Map<string, AccountTemplate[]>();
+  for (const t of templates) {
+    const category = templateCategoryOf(t.id);
+    const list = byCategory.get(category);
+    if (list) list.push(t);
+    else byCategory.set(category, [t]);
+  }
+  const ordered = [
+    BUILTIN_TEMPLATE_CATEGORY,
+    ...COMMUNITY_PACKS.map((p) => p.name),
+    CUSTOM_TEMPLATE_CATEGORY,
+  ];
+  return ordered.flatMap((name) => {
+    const items = byCategory.get(name);
+    return items ? [{ category: name, items }] : [];
+  });
+}
