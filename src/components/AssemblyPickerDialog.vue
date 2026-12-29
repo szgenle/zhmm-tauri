@@ -97,97 +97,108 @@ function handleConfirm() {
   <n-modal
     :show="show"
     preset="card"
-    style="width: 480px; max-height: 82vh; display: flex; flex-direction: column"
-    content-style="flex: 1 1 auto; min-height: 0; overflow-y: auto"
+    style="width: min(760px, 94vw); max-height: 82vh; display: flex; flex-direction: column"
+    content-style="flex: 1 1 auto; min-height: 0; display: flex; overflow: hidden"
     @update:show="emit('update:show', $event)"
   >
     <template #header>
       <div style="user-select: none" @mousedown="handleDragRegionMouseDown">装配</div>
     </template>
 
-    <div class="group-title">
-      类型（选一个）
-      <span class="group-hint">按账号类型附加成套字段</span>
-    </div>
-    <div class="item-list">
-      <div
-        v-for="t in orderedTemplates"
-        :key="t.id"
-        class="item-row"
-        :class="{
-          selected: localTemplateId === t.id,
-          recommended: t.id === recommendedId,
-        }"
-        @click="toggleTemplate(t.id)"
-      >
-        <n-radio
-          :checked="localTemplateId === t.id"
-          @update:checked="toggleTemplate(t.id)"
-          @click.stop
-        />
-        <span class="item-icon">{{ t.icon || "📄" }}</span>
-        <div class="item-meta">
-          <div class="item-name">
-            {{ t.name }}
-            <n-tag
-              v-if="t.id === recommendedId"
-              size="tiny"
-              :bordered="false"
-              type="info"
+    <div class="two-col">
+      <!-- 左栏放高频的「功能」，打开即见；右栏「类型」数量不定，两栏各自滚动互不影响 -->
+      <div class="col">
+        <div class="group-title">
+          功能（可多选）
+          <span class="group-hint">随时装卸，可叠加</span>
+        </div>
+        <div class="col-scroll">
+          <div class="item-list">
+            <div
+              v-for="m in modules"
+              :key="m.id"
+              class="item-row"
+              :class="{ selected: localModSet.has(m.id) }"
+              @click="toggleModule(m.id)"
             >
-              推荐
-            </n-tag>
-            <n-tag
-              v-if="filledTplSet.has(t.id)"
-              size="tiny"
-              :bordered="false"
-              type="success"
-            >
-              已填
-            </n-tag>
+              <n-checkbox
+                :checked="localModSet.has(m.id)"
+                @update:checked="toggleModule(m.id)"
+                @click.stop
+              />
+              <span class="item-icon">{{ m.icon }}</span>
+              <div class="item-meta">
+                <div class="item-name">
+                  {{ m.name }}
+                  <n-tag
+                    v-if="filledModSet.has(m.id)"
+                    size="tiny"
+                    :bordered="false"
+                    type="success"
+                  >
+                    已填
+                  </n-tag>
+                </div>
+                <div class="item-desc">{{ m.description }}</div>
+              </div>
+            </div>
           </div>
-          <div v-if="t.id === recommendedId && recommendReason" class="item-reason">
-            {{ recommendReason }}
-          </div>
-          <div class="item-desc">{{ templateSummary(t) }}</div>
         </div>
       </div>
-      <div v-if="!templates.length" class="item-empty">
-        库内暂无模板，可在「模板管理」页创建
-      </div>
-    </div>
 
-    <div class="group-title" style="margin-top: 14px">
-      功能（可多选）
-      <span class="group-hint">随时装卸，可叠加</span>
-    </div>
-    <div class="item-list">
-      <div
-        v-for="m in modules"
-        :key="m.id"
-        class="item-row"
-        :class="{ selected: localModSet.has(m.id) }"
-        @click="toggleModule(m.id)"
-      >
-        <n-checkbox
-          :checked="localModSet.has(m.id)"
-          @update:checked="toggleModule(m.id)"
-          @click.stop
-        />
-        <span class="item-icon">{{ m.icon }}</span>
-        <div class="item-meta">
-          <div class="item-name">
-            {{ m.name }}
-            <n-tag
-              v-if="filledModSet.has(m.id)"
-              size="tiny"
-              :bordered="false"
-              type="success"
+      <div class="col">
+        <div class="group-title">
+          类型（选一个）
+          <span class="group-hint">按账号类型附加成套字段</span>
+        </div>
+        <div class="col-scroll">
+          <div class="item-list">
+            <div
+              v-for="t in orderedTemplates"
+              :key="t.id"
+              class="item-row"
+              :class="{
+                selected: localTemplateId === t.id,
+                recommended: t.id === recommendedId,
+              }"
+              @click="toggleTemplate(t.id)"
             >
-              已填
-            </n-tag>
+              <n-radio
+                :checked="localTemplateId === t.id"
+                @update:checked="toggleTemplate(t.id)"
+                @click.stop
+              />
+              <span class="item-icon">{{ t.icon || "📄" }}</span>
+              <div class="item-meta">
+                <div class="item-name">
+                  {{ t.name }}
+                  <n-tag
+                    v-if="t.id === recommendedId"
+                    size="tiny"
+                    :bordered="false"
+                    type="info"
+                  >
+                    推荐
+                  </n-tag>
+                  <n-tag
+                    v-if="filledTplSet.has(t.id)"
+                    size="tiny"
+                    :bordered="false"
+                    type="success"
+                  >
+                    已填
+                  </n-tag>
+                </div>
+                <div v-if="t.id === recommendedId && recommendReason" class="item-reason">
+                  {{ recommendReason }}
+                </div>
+                <div class="item-desc">{{ templateSummary(t) }}</div>
+              </div>
+            </div>
+            <div v-if="!templates.length" class="item-empty">
+              库内暂无模板，可在「模板管理」页创建
+            </div>
           </div>
-          <div class="item-desc">{{ m.description }}</div>
         </div>
       </div>
     </div>
@@ -215,6 +226,35 @@ function handleConfirm() {
   font-size: 12px;
   font-weight: 400;
   color: var(--n-text-color-3, #909399);
+}
+
+.two-col {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+}
+
+.col {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  min-width: 0;
+}
+
+.col:first-child {
+  padding-right: 16px;
+}
+
+.col + .col {
+  padding-left: 16px;
+  border-left: 1px solid var(--app-border-color);
+}
+
+.col-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
 }
 
 .item-list {
