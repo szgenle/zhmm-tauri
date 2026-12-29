@@ -266,6 +266,8 @@ async function runCreate() {
   >
     解析密钥库
   </n-button>
+  <!-- 「解析」是开现成文件、「新建」是造新文件（会替换字段里的文件），动作相反，中间垫宽间距免得误点 -->
+  <span class="action-gap" aria-hidden="true"></span>
   <n-button
     size="tiny"
     secondary
@@ -440,6 +442,11 @@ async function runCreate() {
 </template>
 
 <style scoped>
+.action-gap {
+  display: inline-block;
+  width: 12px;
+}
+
 .grid-2 {
   display: grid;
   grid-template-columns: 1fr 1fr;
