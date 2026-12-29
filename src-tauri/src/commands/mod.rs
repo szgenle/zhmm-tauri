@@ -6,6 +6,7 @@
 //! 本模块按业务域拆为多个子文件，对外仍以 `commands::xxx` 路径暴露所有命令，
 //! 因此 [crate::lib] 的 `invoke_handler!` 注册无需调整。
 
+pub mod android;
 pub mod backups;
 pub mod files;
 pub mod lifecycle;
@@ -18,6 +19,7 @@ pub mod templates;
 pub mod totp;
 pub mod transfer;
 
+pub use android::*;
 pub use backups::*;
 pub use files::*;
 pub use lifecycle::*;

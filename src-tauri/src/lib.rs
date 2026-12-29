@@ -1,4 +1,5 @@
 mod accounts;
+pub mod android_keystore;
 mod anti_capture;
 mod commands;
 pub mod crypto;
@@ -57,6 +58,7 @@ pub fn run() {
             commands::read_file_b64,
             commands::write_file_b64,
             commands::default_home_path,
+            commands::parse_android_keystore,
             commands::export_xlsx,
             commands::import_xlsx,
             commands::backup_to_file,

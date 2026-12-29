@@ -44,6 +44,21 @@ export const SSH_FIELDS = {
   algorithm: "ssh_algorithm",
 } as const;
 
+/**
+ * Android 签名模组的字段 key 与模组 id。
+ * AndroidSigningActions（解析密钥库）与编辑对话框靠这些常量对接；改 key 等于改存量数据的落点，不要动。
+ */
+export const ANDROID_SIGNING_MODULE_ID = "android_signing";
+export const ANDROID_FIELDS = {
+  keystoreFile: "android_keystore_file",
+  keystorePassword: "android_keystore_password",
+  alias: "android_key_alias",
+  keyPassword: "android_key_password",
+  sha1: "android_cert_sha1",
+  sha256: "android_cert_sha256",
+  md5: "android_cert_md5",
+} as const;
+
 export const BUILTIN_MODULES: FieldModule[] = [
   {
     id: "totp",
@@ -119,45 +134,46 @@ export const BUILTIN_MODULES: FieldModule[] = [
     ],
   },
   {
-    // 密钥库是二进制，走文件型字段原样存取；指纹三项暂为手填（读入库口令自动解析要解 JKS / PKCS#12，未做）
-    id: "android_signing",
+    // 密钥库是二进制，走文件型字段原样存取；底栏「解析密钥库」用库口令读出别名与证书指纹（JKS / PKCS#12）
+    id: ANDROID_SIGNING_MODULE_ID,
     name: "Android 签名",
     icon: "🔐",
-    description: "保存发布签名密钥库（.jks / .keystore / .p12）及库口令、别名、密钥口令，随时原样还原成文件",
+    description:
+      "保存发布签名密钥库（.jks / .keystore / .p12）及库口令、别名、密钥口令，可自动解析证书指纹，也能随时原样还原成文件",
     fields: [
-      { key: "android_keystore_file", label: "密钥库", field_type: "file" },
+      { key: ANDROID_FIELDS.keystoreFile, label: "密钥库", field_type: "file" },
       {
-        key: "android_keystore_password",
+        key: ANDROID_FIELDS.keystorePassword,
         label: "库口令",
         field_type: "secret",
         placeholder: "storePassword",
       },
       {
-        key: "android_key_alias",
+        key: ANDROID_FIELDS.alias,
         label: "别名",
         field_type: "text",
-        placeholder: "keyAlias",
+        placeholder: "keyAlias（解析密钥库时自动填）",
       },
       {
-        key: "android_key_password",
+        key: ANDROID_FIELDS.keyPassword,
         label: "密钥口令",
         field_type: "secret",
         placeholder: "keyPassword（没单独设过就同库口令）",
       },
       {
-        key: "android_cert_sha1",
+        key: ANDROID_FIELDS.sha1,
         label: "SHA-1",
         field_type: "text",
         placeholder: "证书指纹（Google / 高德等平台要）",
       },
       {
-        key: "android_cert_sha256",
+        key: ANDROID_FIELDS.sha256,
         label: "SHA-256",
         field_type: "text",
         placeholder: "证书指纹（Google 地图 / Firebase）",
       },
       {
-        key: "android_cert_md5",
+        key: ANDROID_FIELDS.md5,
         label: "MD5",
         field_type: "text",
         placeholder: "应用签名（微信等国内 SDK 要）",

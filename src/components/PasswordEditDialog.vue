@@ -16,11 +16,14 @@ import TagPickerDialog from "./TagPickerDialog.vue";
 import AssemblyPickerDialog from "./AssemblyPickerDialog.vue";
 import FieldPackPanel from "./FieldPackPanel.vue";
 import SshKeyActions from "./SshKeyActions.vue";
+import AndroidSigningActions from "./AndroidSigningActions.vue";
 import {
   pickRecommendation,
   type MatchResult,
 } from "../utils/templateMatcher";
 import {
+  ANDROID_FIELDS,
+  ANDROID_SIGNING_MODULE_ID,
   BUILTIN_MODULES,
   SSH_FIELDS,
   SSH_KEY_MODULE_ID,
@@ -304,6 +307,11 @@ function panelHasTotp(key: string): boolean {
 /** 只有 SSH 密钥功能项的浮动面板底栏带「从文件读入 / 解析 / 导出密钥文件」 */
 function panelHasSshActions(key: string): boolean {
   return key === `mod:${SSH_KEY_MODULE_ID}`;
+}
+
+/** 只有 Android 签名功能项的浮动面板底栏带「解析密钥库」 */
+function panelHasAndroidActions(key: string): boolean {
+  return key === `mod:${ANDROID_SIGNING_MODULE_ID}`;
 }
 
 /** 胶囊上的填充进度：普通字段 n/m；纯 totp 项显示配置状态 */
@@ -934,6 +942,13 @@ function onTagPickerUpdate(next: string[]) {
         :public-key="form.custom_fields[SSH_FIELDS.publicKey] || ''"
         :passphrase="form.custom_fields[SSH_FIELDS.passphrase] || ''"
         :algorithm="form.custom_fields[SSH_FIELDS.algorithm] || ''"
+        @update:field="(k: string, v: string) => (form.custom_fields[k] = v)"
+      />
+      <AndroidSigningActions
+        v-if="panelHasAndroidActions(p.key)"
+        :keystore-file="form.custom_fields[ANDROID_FIELDS.keystoreFile] || ''"
+        :keystore-password="form.custom_fields[ANDROID_FIELDS.keystorePassword] || ''"
+        :alias="form.custom_fields[ANDROID_FIELDS.alias] || ''"
         @update:field="(k: string, v: string) => (form.custom_fields[k] = v)"
       />
     </template>

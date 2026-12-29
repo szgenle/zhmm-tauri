@@ -12,6 +12,7 @@ export {}
 declare module 'vue' {
   export interface GlobalComponents {
     AddRoleDialog: typeof import('./components/AddRoleDialog.vue')['default']
+    AndroidSigningActions: typeof import('./components/AndroidSigningActions.vue')['default']
     AssemblyPickerDialog: typeof import('./components/AssemblyPickerDialog.vue')['default']
     BackupListDialog: typeof import('./components/BackupListDialog.vue')['default']
     CreateVaultDialog: typeof import('./components/CreateVaultDialog.vue')['default']

@@ -172,6 +172,13 @@ export const api = {
     return invoke("default_home_path", { fileName });
   },
   /**
+   * 解析 Android 签名密钥库（JKS / PKCS#12）：`data` 是文件型字段值里的 base64 原文，`password` 为库口令。
+   * 口令不对 / 格式认不出不抛错，由返回体的 status 区分
+   */
+  parseAndroidKeystore(data: string, password: string): Promise<AndroidKeystoreInfo> {
+    return invoke("parse_android_keystore", { data, password });
+  },
+  /**
    * 导出当前密码库为 xlsx（明文落盘）。
    * 后端会先验证 `masterPassword`，错误会以 "主密码错误" 报错。
    */
@@ -467,6 +474,27 @@ export interface SshKeyInfo {
 export interface SshKeyFiles {
   private_path: string;
   public_path: string;
+}
+
+/** 密钥库解析状态：ok 拿到条目 / wrong_password 口令不对 / unrecognized 不是 JKS、PKCS#12 或文件损坏 */
+export type AndroidKeystoreStatus = "ok" | "wrong_password" | "unrecognized";
+
+/** 密钥库里的一个条目（只列带证书的；指纹为 keytool 风格：大写十六进制、冒号分隔） */
+export interface AndroidKeystoreEntry {
+  /** 条目别名（即 gradle 的 keyAlias） */
+  alias: string;
+  /** private_key（带私钥，签名用这个）或 certificate（仅证书） */
+  kind: "private_key" | "certificate";
+  sha1: string;
+  sha256: string;
+  md5: string;
+}
+
+export interface AndroidKeystoreInfo {
+  status: AndroidKeystoreStatus;
+  /** 识别出的格式 JKS / PKCS12；unrecognized 时为空串 */
+  format: string;
+  entries: AndroidKeystoreEntry[];
 }
 
 /** read_file_b64 的返回体 */
