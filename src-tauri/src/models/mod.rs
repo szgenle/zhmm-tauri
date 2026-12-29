@@ -36,8 +36,15 @@ pub const HISTORY_MAX: usize = 5;
 
 /// 单条扩展字段最大长度（key/value 各自上限，防退化为附件）
 pub const CUSTOM_FIELD_KEY_MAX: usize = 64;
+/// 普通文本字段的 value 上限；文件型字段另有 FILE_FIELD_VALUE_MAX
 pub const CUSTOM_FIELD_VALUE_MAX: usize = 4096;
 pub const CUSTOM_FIELDS_MAX_COUNT: usize = 64;
+
+/// 文件型字段（`TemplateFieldType::File`）的值是 JSON 文本 `{"kind":"file","name","size","data"(base64)}`：
+/// 前端写入时 kind 固定在第一个键，normalize_custom_fields 靠这个开头标记识别并改用下面的上限
+pub const FILE_FIELD_VALUE_PREFIX: &str = r#"{"kind":"file""#;
+/// 文件型字段 value 上限：原始文件上限（filebytes::FILE_FIELD_MAX_BYTES，512 KiB）经 base64 膨胀 4/3 后留足余量
+pub const FILE_FIELD_VALUE_MAX: usize = 768 * 1024;
 
 /// 模板 match_rules 总条数上限：超出会被裁剪（防失控配置拖慢推荐扫描）
 pub const MATCH_RULES_MAX_COUNT: usize = 32;
@@ -280,6 +287,45 @@ mod tests {
         for v in out.values() {
             assert!(v.chars().count() <= CUSTOM_FIELD_VALUE_MAX);
         }
+    }
+
+    /// 文件型字段值（base64 JSON，开头带 kind 标记）不受 4096 文本上限截断，但受自己的上限约束；
+    /// 没有标记的普通值即使长得像 JSON 也照旧按文本上限截
+    #[test]
+    fn normalize_custom_fields_file_value_limit() {
+        let head = r#"{"kind":"file","name":"release.jks","size":1,"data":""#;
+        let mut raw = BTreeMap::new();
+        raw.insert(
+            "keystore".into(),
+            format!("{head}{}\"}}", "A".repeat(CUSTOM_FIELD_VALUE_MAX + 100)),
+        );
+        raw.insert(
+            "big".into(),
+            format!("{head}{}\"}}", "A".repeat(FILE_FIELD_VALUE_MAX + 100)),
+        );
+        raw.insert(
+            "note".into(),
+            format!(
+                r#"{{"kind":"text","data":"{}"}}"#,
+                "B".repeat(CUSTOM_FIELD_VALUE_MAX + 100)
+            ),
+        );
+
+        let out = normalize_custom_fields(raw);
+        let v = out.get("keystore").unwrap();
+        assert!(
+            v.chars().count() > CUSTOM_FIELD_VALUE_MAX,
+            "文件型值不该被 4096 截断"
+        );
+        assert!(v.ends_with("\"}"), "文件型值应完整保留");
+        assert_eq!(
+            out.get("big").unwrap().chars().count(),
+            FILE_FIELD_VALUE_MAX
+        );
+        assert_eq!(
+            out.get("note").unwrap().chars().count(),
+            CUSTOM_FIELD_VALUE_MAX
+        );
     }
 
     /// rc.2 hotfix：老 vault 中内建模板 match_rules 为空时，upgrade() 应从 default_templates 补齐

@@ -16,6 +16,7 @@ declare module 'vue' {
     BackupListDialog: typeof import('./components/BackupListDialog.vue')['default']
     CreateVaultDialog: typeof import('./components/CreateVaultDialog.vue')['default']
     FieldPackPanel: typeof import('./components/FieldPackPanel.vue')['default']
+    FileFieldInput: typeof import('./components/FileFieldInput.vue')['default']
     NAlert: typeof import('naive-ui')['NAlert']
     NButton: typeof import('naive-ui')['NButton']
     NCard: typeof import('naive-ui')['NCard']

@@ -710,10 +710,14 @@ function onTagPickerUpdate(next: string[]) {
 </script>
 
 <template>
+  <!-- trap-focus 必须关：字段包浮窗（FieldPackPanel）Teleport 在弹窗 DOM 之外，naive-ui 的焦点陷阱
+       （vueuc FocusTrap 在 document 捕获阶段监听 focus）会把浮窗里输入框的焦点判定为「逃逸」并拉回弹窗第一个控件，
+       表现为浮窗文本框点不进去、一闪就被「分类」抢走焦点。弹窗已设 mask-closable=false 防误关，不依赖陷阱 -->
   <n-modal
     :show="show"
     preset="card"
     :mask-closable="false"
+    :trap-focus="false"
     class="pwd-edit-card"
     :style="editCardStyle"
     content-style="flex: 1 1 auto; min-height: 0; overflow-y: auto"

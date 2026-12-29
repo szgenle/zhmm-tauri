@@ -17,6 +17,8 @@ use super::{
 /// `Totp` 为特殊渲染类型：前端渲染为两步验证配置区，
 /// 数据落条目的 totp_* 内置字段而非 custom_fields（key 不参与存储）。
 /// `MultilineSecret` 为多行密文（私钥、证书 PEM 等长文本）：textarea 渲染 + 遮蔽显示，可点击临时明文。
+/// `File` 为文件型（密钥库等二进制小文件）：值是 JSON 文本 `{"kind":"file","name","size","data"(base64)}`，
+/// 前端渲染为文件卡片（读入 / 导出 / 移除），Rust 端按开头标记放宽长度上限（见 `FILE_FIELD_VALUE_PREFIX`）。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "snake_case")]
 pub enum TemplateFieldType {
@@ -29,6 +31,8 @@ pub enum TemplateFieldType {
     Multiline,
     /// 多行密文：私钥 / 证书等需要整段粘贴又要遮蔽的长文本
     MultilineSecret,
+    /// 文件型：二进制小文件以 base64 存进字段字符串，前端渲染为文件卡片
+    File,
     Date,
     /// 两步验证（TOTP）配置；数据不存 custom_fields，落条目 totp_* 内置字段
     Totp,

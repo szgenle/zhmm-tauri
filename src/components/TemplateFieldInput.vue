@@ -1,11 +1,13 @@
 <script setup lang="ts">
 /**
- * 模板/模组字段输入控件：按 field_type 分发渲染（multiline/multiline_secret/secret/普通文本）。
+ * 模板/模组字段输入控件：按 field_type 分发渲染（multiline/multiline_secret/secret/file/普通文本）。
  * 模板业务字段与数据模组字段共用，保证两处渲染行为一致。
- * totp 类型不在此渲染（由 TOTP 配置区统一承载，数据落条目 totp_* 字段）。
+ * totp 类型不在此渲染（由 TOTP 配置区统一承载，数据落条目 totp_* 字段）；
+ * file 类型交给 FileFieldInput（二进制以 base64 存在字段字符串里，只显示文件名 / 大小）。
  */
 import { ref } from "vue";
 import type { TemplateField } from "../api";
+import FileFieldInput from "./FileFieldInput.vue";
 
 defineProps<{
   field: TemplateField;
@@ -43,6 +45,12 @@ const revealed = ref(false);
       {{ revealed ? "隐藏" : "显示" }}
     </n-button>
   </div>
+  <!-- 文件型：值是 base64 JSON，控件只显示文件名 / 大小并自带读入 / 导出 -->
+  <FileFieldInput
+    v-else-if="field.field_type === 'file'"
+    :value="value"
+    @update:value="emit('update:value', $event)"
+  />
   <n-input
     v-else-if="field.field_type === 'secret'"
     :value="value"

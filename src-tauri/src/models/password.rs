@@ -8,7 +8,7 @@ use zeroize::Zeroize;
 
 use super::{
     now_ts, CUSTOM_FIELDS_MAX_COUNT, CUSTOM_FIELD_KEY_MAX, CUSTOM_FIELD_VALUE_MAX, DEFAULT_ROLE,
-    TAGS_MAX_COUNT, TAG_MAX_LEN,
+    FILE_FIELD_VALUE_MAX, FILE_FIELD_VALUE_PREFIX, TAGS_MAX_COUNT, TAG_MAX_LEN,
 };
 
 /// 同条目内的一条历史密码（pwd/utime 与 Python 版字段名一致）
@@ -235,7 +235,9 @@ pub fn normalize_tags(raw: &[String]) -> Vec<String> {
     out
 }
 
-/// 扩展字段归一化：去空 key、截断超长、差异量限数量
+/// 扩展字段归一化：去空 key、截断超长、差异量限数量。
+/// 文件型字段的值（base64 JSON，开头带 FILE_FIELD_VALUE_PREFIX）改用 FILE_FIELD_VALUE_MAX，
+/// 否则几 KB 的密钥库会被 4096 截成坏文件
 pub fn normalize_custom_fields(raw: BTreeMap<String, String>) -> BTreeMap<String, String> {
     let mut out = BTreeMap::new();
     for (k, v) in raw {
@@ -244,7 +246,12 @@ pub fn normalize_custom_fields(raw: BTreeMap<String, String>) -> BTreeMap<String
             continue;
         }
         let key: String = k.chars().take(CUSTOM_FIELD_KEY_MAX).collect();
-        let value: String = v.chars().take(CUSTOM_FIELD_VALUE_MAX).collect();
+        let value_max = if v.starts_with(FILE_FIELD_VALUE_PREFIX) {
+            FILE_FIELD_VALUE_MAX
+        } else {
+            CUSTOM_FIELD_VALUE_MAX
+        };
+        let value: String = v.chars().take(value_max).collect();
         out.insert(key, value);
         if out.len() >= CUSTOM_FIELDS_MAX_COUNT {
             break;

@@ -24,10 +24,7 @@ pub fn parse_ssh_key(private_key: String, passphrase: Option<String>) -> SshKeyI
 /// 只拼路径不建目录——用户在对话框里确认了才落盘
 #[tauri::command]
 pub fn default_ssh_path(file_name: String) -> AppResult<String> {
-    let home = std::env::var_os("HOME")
-        .or_else(|| std::env::var_os("USERPROFILE"))
-        .map(PathBuf::from)
-        .ok_or_else(|| AppError::Other("无法确定家目录".into()))?;
+    let home = crate::filebytes::home_dir()?;
     let dir = if home.join(".ssh").is_dir() {
         home.join(".ssh")
     } else {

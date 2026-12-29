@@ -71,6 +71,7 @@ const fieldTypeOptions: { label: string; value: TemplateFieldType }[] = [
   { label: "密文（隐藏显示）", value: "secret" },
   { label: "多行文本", value: "multiline" },
   { label: "多行密文（隐藏显示）", value: "multiline_secret" },
+  { label: "文件（随条目加密保存）", value: "file" },
   { label: "网址", value: "url" },
   { label: "邮箱", value: "email" },
   { label: "电话", value: "phone" },

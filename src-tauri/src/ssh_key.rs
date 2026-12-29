@@ -177,27 +177,9 @@ pub fn export_pair(
     Ok((private_path.to_path_buf(), public_path))
 }
 
-/** `secret` 为 true 时文件从一开始就以 0600 创建，避免「先写后改权限」之间有一瞬间是 0644；
- * 公钥文件则绕过 umask 显式设为 0644，与其他 ssh 客户端生成的文件保持一致 */
+/// 权限语义（私钥 0600 / 公钥 0644）与实现都在 filebytes::write_bytes
 fn write_file(path: &Path, content: &str, secret: bool) -> AppResult<()> {
-    use std::io::Write;
-    let mut opts = std::fs::OpenOptions::new();
-    opts.write(true).create(true).truncate(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        opts.mode(if secret { 0o600 } else { 0o644 });
-    }
-    #[cfg(not(unix))]
-    let _ = secret;
-    let mut f = opts.open(path)?;
-    f.write_all(content.as_bytes())?;
-    #[cfg(unix)]
-    if !secret {
-        use std::os::unix::fs::PermissionsExt;
-        std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o644))?;
-    }
-    Ok(())
+    crate::filebytes::write_bytes(path, content.as_bytes(), secret)
 }
 
 #[cfg(test)]

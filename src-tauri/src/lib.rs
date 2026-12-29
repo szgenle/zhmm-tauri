@@ -3,6 +3,7 @@ mod anti_capture;
 mod commands;
 pub mod crypto;
 pub mod errors;
+mod filebytes;
 mod io_json;
 pub mod io_xlsx;
 pub mod models;
@@ -53,6 +54,9 @@ pub fn run() {
             commands::parse_ssh_key,
             commands::default_ssh_path,
             commands::export_ssh_key,
+            commands::read_file_b64,
+            commands::write_file_b64,
+            commands::default_home_path,
             commands::export_xlsx,
             commands::import_xlsx,
             commands::backup_to_file,

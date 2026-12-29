@@ -9,6 +9,7 @@
  *
  * 数据落点约定：
  *  - 普通字段（text/secret/multiline…）→ PasswordEntry.custom_fields[key]
+ *  - field_type === "file" → 同样落 custom_fields[key]，但值是 base64 JSON（编码见 utils/fileField.ts）
  *  - field_type === "totp" → 条目 totp_* 四件套（渲染分发，key 不参与存储）
  *
  * 设计取舍（与 communityTemplates 一致）：alpha 阶段以 TS 常量内置，
@@ -114,6 +115,52 @@ export const BUILTIN_MODULES: FieldModule[] = [
         label: "算法",
         field_type: "text",
         placeholder: "ED25519 / RSA 4096（从文件读入时自动填）",
+      },
+    ],
+  },
+  {
+    // 密钥库是二进制，走文件型字段原样存取；指纹三项暂为手填（读入库口令自动解析要解 JKS / PKCS#12，未做）
+    id: "android_signing",
+    name: "Android 签名",
+    icon: "🔐",
+    description: "保存发布签名密钥库（.jks / .keystore / .p12）及库口令、别名、密钥口令，随时原样还原成文件",
+    fields: [
+      { key: "android_keystore_file", label: "密钥库", field_type: "file" },
+      {
+        key: "android_keystore_password",
+        label: "库口令",
+        field_type: "secret",
+        placeholder: "storePassword",
+      },
+      {
+        key: "android_key_alias",
+        label: "别名",
+        field_type: "text",
+        placeholder: "keyAlias",
+      },
+      {
+        key: "android_key_password",
+        label: "密钥口令",
+        field_type: "secret",
+        placeholder: "keyPassword（没单独设过就同库口令）",
+      },
+      {
+        key: "android_cert_sha1",
+        label: "SHA-1",
+        field_type: "text",
+        placeholder: "证书指纹（Google / 高德等平台要）",
+      },
+      {
+        key: "android_cert_sha256",
+        label: "SHA-256",
+        field_type: "text",
+        placeholder: "证书指纹（Google 地图 / Firebase）",
+      },
+      {
+        key: "android_cert_md5",
+        label: "MD5",
+        field_type: "text",
+        placeholder: "应用签名（微信等国内 SDK 要）",
       },
     ],
   },

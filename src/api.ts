@@ -158,6 +158,19 @@ export const api = {
       masterPassword,
     });
   },
+  // 文件型字段（field_type "file"）：二进制以 base64 往来，编码见 utils/fileField.ts
+  /** 读文件为 base64（大小上限由后端把关，超限报错）；返回体直接编码为字段值 */
+  readFileB64(path: string): Promise<FileBytes> {
+    return invoke("read_file_b64", { path });
+  },
+  /** 把字段里的 base64 写回磁盘（0600）；明文落盘，后端先验证 masterPassword */
+  writeFileB64(path: string, data: string, masterPassword: string): Promise<void> {
+    return invoke("write_file_b64", { path, data, masterPassword });
+  },
+  /** 保存对话框的默认落点：家目录下的 fileName；只拼路径不建目录 */
+  defaultHomePath(fileName: string): Promise<string> {
+    return invoke("default_home_path", { fileName });
+  },
   /**
    * 导出当前密码库为 xlsx（明文落盘）。
    * 后端会先验证 `masterPassword`，错误会以 "主密码错误" 报错。
@@ -456,6 +469,15 @@ export interface SshKeyFiles {
   public_path: string;
 }
 
+/** read_file_b64 的返回体 */
+export interface FileBytes {
+  /** 文件名（取路径末段） */
+  name: string;
+  size: number;
+  /** 标准base64（带 padding） */
+  data: string;
+}
+
 export interface AppSettings {
   theme: string; // "auto" | "light" | "dark"
   auto_lock_minutes: number; // 0 = 不自动锁定
@@ -556,6 +578,8 @@ export type TemplateFieldType =
   | "multiline"
   // 多行密文：textarea 渲染 + 遮蔽显示（私钥、证书等长文本），数据仍落 custom_fields
   | "multiline_secret"
+  // 文件型：二进制小文件以 base64 JSON 存进 custom_fields（见 utils/fileField.ts），渲染为文件卡片
+  | "file"
   | "date"
   // 特殊渲染类型：前端渲染为两步验证配置区，数据落条目 totp_* 字段而非 custom_fields
   | "totp";

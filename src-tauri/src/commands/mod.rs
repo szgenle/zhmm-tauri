@@ -7,6 +7,7 @@
 //! 因此 [crate::lib] 的 `invoke_handler!` 注册无需调整。
 
 pub mod backups;
+pub mod files;
 pub mod lifecycle;
 pub mod misc;
 pub mod passwords;
@@ -18,6 +19,7 @@ pub mod totp;
 pub mod transfer;
 
 pub use backups::*;
+pub use files::*;
 pub use lifecycle::*;
 pub use misc::*;
 pub use passwords::*;
