@@ -22,6 +22,7 @@ import {
   matchCustomRule,
   PRESET_RULES,
 } from "../composables/useCustomTagRules";
+import { ensureFavicons, getFavicon } from "../composables/useFaviconCache";
 
 const message = useMessage();
 const router = useRouter();
@@ -71,9 +72,6 @@ watch(selectedTags, () => {
 // 站点建议缓存: domain -> SiteSuggestion
 const suggestCache = ref<Record<string, SiteSuggestion>>({});
 
-// Favicon 缓存: domain -> base64 data-url
-const faviconCache = ref<Record<string, string>>({});
-
 // 防抖搜索
 let searchTimer: ReturnType<typeof setTimeout> | null = null;
 const debouncedQuery = ref("");
@@ -105,10 +103,10 @@ function getDisplayName(entry: PasswordSummary): string {
   return domain.replace(/^www\./, "");
 }
 
-/** 获取已缓存的 favicon data-url，未缓存时返回空串 */
+/** 获取已缓存的 favicon data-url（应用级缓存），未缓存时返回空串 */
 function getCachedFavicon(url: string): string {
   const domain = extractDomain(url);
-  return faviconCache.value[domain] || "";
+  return getFavicon(domain);
 }
 
 /** 过滤出有 url 的条目 */
@@ -363,9 +361,9 @@ async function loadData() {
   const suggestDomains = Array.from(new Set(needSuggest.map((e) => extractDomain(e.url))));
   loadSuggestions(suggestDomains);
 
-  // 异步缓存 favicon（限流）
+  // 异步补全 favicon（应用级缓存，已缓存的域名不再发起 IPC）
   const allDomains = Array.from(new Set(withUrl.map((e) => extractDomain(e.url))));
-  loadFavicons(allDomains);
+  ensureFavicons(allDomains);
 }
 
 /** 限流加载站点建议，每次最多 3 个并发 */
@@ -386,37 +384,6 @@ async function loadSuggestions(domains: string[]) {
   }
   const workers = Array.from({ length: Math.min(concurrency, domains.length) }, () => next());
   await Promise.all(workers);
-}
-
-/** 限流加载 favicons，批量更新减少 re-render */
-async function loadFavicons(domains: string[]) {
-  const concurrency = 3;
-  let i = 0;
-  const pending: Record<string, string> = {};
-  let timer: ReturnType<typeof setTimeout> | null = null;
-  function flush() {
-    const keys = Object.keys(pending);
-    if (keys.length > 0) {
-      faviconCache.value = { ...faviconCache.value, ...pending };
-      keys.forEach((k) => delete pending[k]);
-    }
-    timer = null;
-  }
-  async function next() {
-    while (i < domains.length) {
-      const domain = domains[i++];
-      if (faviconCache.value[domain]) continue;
-      try {
-        const dataUrl = await api.cacheFavicon(domain);
-        pending[domain] = dataUrl;
-        if (Object.keys(pending).length >= 5) flush();
-        else if (!timer) timer = setTimeout(flush, 200);
-      } catch { /* skip */ }
-    }
-  }
-  const workers = Array.from({ length: Math.min(concurrency, domains.length) }, () => next());
-  await Promise.all(workers);
-  flush();
 }
 
 /** 打开网址 */
