@@ -673,6 +673,8 @@ async function confirmImportPreset() {
   min-width: 0;
   min-height: 0;
   overflow: hidden;
+  /* 子页签是纯文字，与左侧标签栏留出呼吸间距 */
+  padding-left: 16px;
 }
 
 /* 页内板块页签：撑满主区剩余高度 */
