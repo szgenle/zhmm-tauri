@@ -4,6 +4,7 @@
  *  - 模板：来自库内 AccountTemplate，单选互斥（一个账号一种类型，落条目 template_id）
  *  - 模组：预置 FieldModule，多选（装配状态不落盘，由数据反推）
  * 自动识别命中的推荐模板置顶并标注原因；装配/卸载的 diff 与数据清除由父组件处理。
+ * UI 分组名用用户语言：模板组显示「类型（选一个）」，模组组显示「功能（可多选）」。
  */
 import { computed, ref, watch } from "vue";
 import type { AccountTemplate } from "../api";
@@ -105,8 +106,8 @@ function handleConfirm() {
     </template>
 
     <div class="group-title">
-      模板
-      <span class="group-hint">按账号类型附加成套字段，选一个</span>
+      类型（选一个）
+      <span class="group-hint">按账号类型附加成套字段</span>
     </div>
     <div class="item-list">
       <div
@@ -157,8 +158,8 @@ function handleConfirm() {
     </div>
 
     <div class="group-title" style="margin-top: 14px">
-      数据模组
-      <span class="group-hint">可多选，随时装卸</span>
+      功能（可多选）
+      <span class="group-hint">随时装卸，可叠加</span>
     </div>
     <div class="item-list">
       <div

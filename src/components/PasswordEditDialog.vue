@@ -203,10 +203,10 @@ function onAssemblyConfirm(next: {
 
   const wipe: string[] = [];
   if (tplChanged && prevTpl && hasPlainData(prevTpl.fields)) {
-    wipe.push(`模板「${prevTpl.name}」的字段`);
+    wipe.push(`类型「${prevTpl.name}」的字段`);
   }
   for (const m of removedMods) {
-    if (hasPlainData(m.fields)) wipe.push(`模组「${m.name}」`);
+    if (hasPlainData(m.fields)) wipe.push(`功能「${m.name}」`);
   }
   if (!totpStillNeeded && form.totp_secret) wipe.push("两步验证配置");
 
